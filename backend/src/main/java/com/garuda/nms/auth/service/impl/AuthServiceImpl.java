@@ -22,6 +22,9 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.client.RestClient;
+import jakarta.servlet.http.HttpServletRequest;
+import org.springframework.web.context.request.RequestContextHolder;
+import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.security.SecureRandom;
 import java.time.Instant;
@@ -52,7 +55,7 @@ public class AuthServiceImpl implements AuthService {
 
     @Value("${garuda.oauth.google.client-secret:}")
     private String googleClientSecret;
-    @Value("${garuda.app.frontend-url:http://localhost:3000}")
+    @Value("${garuda.app.frontend-url:https://garuda-nms.duckdns.org}")
     private String frontendUrl;
     private final RestClient restClient = RestClient.create();
     private final ObjectMapper objectMapper = new ObjectMapper();
@@ -416,6 +419,25 @@ public class AuthServiceImpl implements AuthService {
         }
         return "";
     }
+    /**
+     * Resolves the active frontend base URL from the browser Origin header when available,
+     * falling back to the configured garuda.app.frontend-url property.
+     */
+    private String resolveFrontendUrl() {
+        try {
+            ServletRequestAttributes attrs = (ServletRequestAttributes) RequestContextHolder.getRequestAttributes();
+            if (attrs != null) {
+                HttpServletRequest request = attrs.getRequest();
+                String origin = request.getHeader("Origin");
+                // Use request Origin when triggered from a frontend app (ignore direct local Swagger on :8080)
+                if (origin != null && !origin.isBlank() && !origin.contains(":8080")) {
+                    return origin.endsWith("/") ? origin.substring(0, origin.length() - 1) : origin;
+                }
+            }
+        } catch (Exception ignored) {
+        }
+        return frontendUrl.endsWith("/") ? frontendUrl.substring(0, frontendUrl.length() - 1) : frontendUrl;
+    }
     @Override
     @Transactional
     public void forgotPassword(ForgotPasswordRequestDto request) {
@@ -433,7 +455,7 @@ public class AuthServiceImpl implements AuthService {
         userRepository.saveOtpNative(email, resetToken, "PASSWORD_RESET");
 
         // 4. Construct frontend redirect URL
-        String resetUrl = frontendUrl + "/reset-password?token=" + resetToken;
+        String resetUrl = resolveFrontendUrl() + "/reset-password?token=" + resetToken;
 
         System.out.println("==================================================");
         System.out.println(">>> GARUDA NMS PASSWORD RESET LINK <<<");

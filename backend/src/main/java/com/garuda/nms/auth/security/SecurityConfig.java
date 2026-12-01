@@ -60,6 +60,8 @@ public class SecurityConfig {
 
                         .requestMatchers("/api/v1/alerts/**").authenticated()
 
+                        .requestMatchers("/api/v1/sites/**").authenticated()
+
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(jwtAuthenticationFilter, UsernamePasswordAuthenticationFilter.class);

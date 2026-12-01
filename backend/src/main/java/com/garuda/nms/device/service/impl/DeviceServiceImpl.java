@@ -15,7 +15,10 @@ import com.garuda.nms.device.repository.DeviceCredentialRepository;
 import com.garuda.nms.device.repository.DevicePollingConfigRepository;
 import com.garuda.nms.device.repository.DeviceRepository;
 import com.garuda.nms.device.service.DeviceService;
+import com.garuda.nms.site.dto.request.CreateSiteRequestDto;
+import com.garuda.nms.site.service.SiteService;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -24,15 +27,18 @@ import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.util.List;
 import java.util.Optional;
+import java.util.Random;
 import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class DeviceServiceImpl implements DeviceService {
 
     private final DeviceRepository deviceRepository;
     private final DeviceCredentialRepository credentialRepository;
     private final DevicePollingConfigRepository pollingConfigRepository;
+    private final SiteService siteService;
 
     @Override
     @Transactional(readOnly = true)
@@ -144,6 +150,36 @@ public class DeviceServiceImpl implements DeviceService {
                 request.getSyslogPort() != null ? request.getSyslogPort() : 514
         );
 
+        // 5. Automated Cross-Module Hook: If onboarded device is a Router or Firewall, auto-create Site and Underlays
+        if ("Router".equalsIgnoreCase(request.getType()) || "Firewall".equalsIgnoreCase(request.getType())) {
+            try {
+                String loc = request.getLocation() != null ? request.getLocation() : "Default Location";
+                String state = extractStateFromLocation(loc);
+
+                // Generate standardized telecom service ID (e.g. 091MUM349901)
+                String cityCode = loc.replaceAll("[^A-Za-z]", "").toUpperCase();
+                if (cityCode.length() < 3) cityCode = "IND";
+                cityCode = cityCode.substring(0, 3);
+                String generatedServiceId = String.format("091%s%06d", cityCode, new Random().nextInt(999999));
+
+                CreateSiteRequestDto siteDto = CreateSiteRequestDto.builder()
+                        .organizationId(request.getOrganizationId())
+                        .deviceId(newDeviceId)
+                        .serviceId(generatedServiceId)
+                        .siteName(request.getName())
+                        .state(state)
+                        .location(loc)
+                        .cpeRouter(request.getName())
+                        .routerModel(request.getOem() + " " + request.getType())
+                        .build();
+
+                siteService.createSite(siteDto);
+                log.info("Auto-provisioned Site and Dual Underlays for onboarded device: {}", request.getName());
+            } catch (Exception e) {
+                log.warn("Auto-creation of Site skipped or encountered error: {}", e.getMessage());
+            }
+        }
+
         return DeviceResponseDto.builder()
                 .id(newDeviceId)
                 .name(request.getName())
@@ -248,5 +284,20 @@ public class DeviceServiceImpl implements DeviceService {
             case "PALO ALTO" -> "PAN-OS 11.1.0";
             default -> "IOS-XE 17.09.04";
         };
+    }
+
+    private String extractStateFromLocation(String location) {
+        if (location == null) return "Maharashtra";
+        String lower = location.toLowerCase();
+        if (lower.contains("mumbai") || lower.contains("pune") || lower.contains("nagpur")) return "Maharashtra";
+        if (lower.contains("bangalore") || lower.contains("bengaluru")) return "Karnataka";
+        if (lower.contains("hyderabad")) return "Telangana";
+        if (lower.contains("chennai")) return "Tamil Nadu";
+        if (lower.contains("delhi")) return "Delhi NCR";
+        if (lower.contains("noida")) return "Uttar Pradesh";
+        if (lower.contains("ahmedabad")) return "Gujarat";
+        if (lower.contains("jaipur")) return "Rajasthan";
+        if (lower.contains("goa")) return "Goa";
+        return "Maharashtra";
     }
 }
