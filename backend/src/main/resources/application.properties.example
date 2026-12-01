@@ -40,6 +40,8 @@ garuda.oauth.google.client-secret=YOUR_GOOGLE_CLIENT_SECRET
 # Server Reverse Proxy
 server.forward-headers-strategy=framework
 
+garuda.app.frontend-url=https://garuda-nms.duckdns.org
+
 # Device Onboarding & Polling
 garuda.device.connection-test.timeout-ms=2500
 garuda.device.default-polling-interval-sec=60
