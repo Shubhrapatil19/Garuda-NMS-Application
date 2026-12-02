@@ -67,6 +67,8 @@ export const OrbitLoader: React.FC<Readonly<OrbitLoaderProps>> = ({
             alt="Garuda"
             width={20}
             height={20}
+            priority
+            loading="eager"
             className="w-5 h-5 object-contain brightness-0 invert"
           />
         </div>

@@ -27,7 +27,7 @@ function getAuthSnapshot(): UserSession | null {
     return null;
   }
   try {
-    const raw = localStorage.getItem("garuda_auth_user");
+    const raw = sessionStorage.getItem("garuda_auth_user");
     if (raw === cachedRawValue) {
       return cachedUser;
     }
