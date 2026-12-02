@@ -1,19 +1,27 @@
 "use client";
 
-import React from "react";
-import { ArrowLeft } from "lucide-react";
-import { CarrierSite } from "@/data/sitesData";
+import React, { useState } from "react";
+import { ArrowLeft, RotateCw, Activity } from "lucide-react";
+import { CarrierSite, SiteCircuit } from "@/data/sitesData";
 import Topology3DCanvas from "./Topology3DCanvas";
+import UnderlayHealthModal from "./UnderlayHealthModal";
 
 interface SiteTopologyDetailViewProps {
   site: CarrierSite;
   onBack: () => void;
+  onRefreshUnderlays?: () => void;
+  isRefreshingUnderlays?: boolean;
+  onUnderlayHealthUpdated?: () => Promise<void> | void;
 }
 
 export const SiteTopologyDetailView: React.FC<SiteTopologyDetailViewProps> = ({
   site,
   onBack,
+  onRefreshUnderlays,
+  isRefreshingUnderlays = false,
+  onUnderlayHealthUpdated,
 }) => {
+  const [editingCircuit, setEditingCircuit] = useState<SiteCircuit | null>(null);
   const getStatusBadge = (status: CarrierSite["status"]) => {
     switch (status) {
       case "online":
@@ -197,108 +205,218 @@ export const SiteTopologyDetailView: React.FC<SiteTopologyDetailViewProps> = ({
             </p>
           </div>
 
-          <div className="font-mono text-xs text-slate-600 dark:text-slate-300 px-3 py-1 rounded-lg bg-slate-100 dark:bg-[#0c1a2d] border border-slate-200/80 dark:border-[#1e324d] self-start sm:self-auto">
-            Router: {site.primaryRouter}
+          <div className="flex items-center gap-2.5 self-start sm:self-auto">
+            {onRefreshUnderlays && (
+              <button
+                type="button"
+                onClick={onRefreshUnderlays}
+                disabled={isRefreshingUnderlays}
+                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold text-slate-700 dark:text-slate-200 bg-slate-50 dark:bg-[#0c1a2d] border border-slate-200/80 dark:border-[#1e324d] hover:bg-slate-100 dark:hover:bg-[#132642] transition-colors cursor-pointer disabled:opacity-50"
+              >
+                <RotateCw
+                  size={12}
+                  className={isRefreshingUnderlays ? "animate-spin text-blue-500" : ""}
+                />
+                <span>{isRefreshingUnderlays ? "Refreshing..." : "Refresh Underlays"}</span>
+              </button>
+            )}
+            <div className="font-mono text-xs text-slate-600 dark:text-slate-300 px-3 py-1 rounded-lg bg-slate-100 dark:bg-[#0c1a2d] border border-slate-200/80 dark:border-[#1e324d]">
+              Router: {site.primaryRouter}
+            </div>
           </div>
         </div>
 
         {/* Circuits Cards Grid */}
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {site.circuits.map((circuit) => {
-            const isCircuitOnline = circuit.status === "online";
-            const isCircuitWarning = circuit.status === "warning";
+        {site.circuits.length === 0 ? (
+          <div className="rounded-xl border border-dashed border-slate-200 dark:border-[#14233a] p-8 text-center text-xs text-slate-500 dark:text-slate-400">
+            No dual underlay circuits or topology hops returned for this site yet.
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {site.circuits.map((circuit) => {
+              const isCircuitOnline = circuit.status === "online";
+              const isCircuitWarning = circuit.status === "warning";
 
-            return (
-              <div
-                key={circuit.name}
-                className="bg-white dark:bg-[#07111e] rounded-xl border border-slate-200/80 dark:border-[#14233a] p-4 sm:p-5 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between"
-              >
-                <div>
-                  {/* Top row */}
-                  <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-[#14233a] pb-3">
-                    <div className="flex items-center gap-2">
-                      <span
-                        className={`w-2.5 h-2.5 rounded-full ${
-                          circuit.dotColor === "blue"
-                            ? "bg-blue-500"
-                            : circuit.dotColor === "purple"
-                            ? "bg-purple-500"
-                            : circuit.dotColor === "amber"
-                            ? "bg-amber-500"
-                            : "bg-emerald-500"
-                        }`}
-                      />
-                      <span className="font-bold text-sm sm:text-base text-slate-900 dark:text-white">
-                        {circuit.name}
-                      </span>
-                    </div>
+              return (
+                <div
+                  key={circuit.name}
+                  className="bg-white dark:bg-[#07111e] rounded-xl border border-slate-200/80 dark:border-[#14233a] p-4 sm:p-5 shadow-2xs hover:shadow-xs transition-shadow flex flex-col justify-between"
+                >
+                  <div>
+                    {/* Top row */}
+                    <div className="flex items-center justify-between gap-2 border-b border-slate-100 dark:border-[#14233a] pb-3">
+                      <div className="flex items-center gap-2">
+                        <span
+                          className={`w-2.5 h-2.5 rounded-full ${
+                            circuit.dotColor === "blue"
+                              ? "bg-blue-500"
+                              : circuit.dotColor === "purple"
+                              ? "bg-purple-500"
+                              : circuit.dotColor === "amber"
+                              ? "bg-amber-500"
+                              : "bg-emerald-500"
+                          }`}
+                        />
+                        <span className="font-bold text-sm sm:text-base text-slate-900 dark:text-white">
+                          {circuit.name}
+                        </span>
+                      </div>
 
-                    <span
-                      className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border ${
-                        isCircuitOnline
-                          ? "bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800/60"
-                          : isCircuitWarning
-                          ? "bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800/60"
-                          : "bg-rose-50 text-rose-700 border-rose-200/80 dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-800/60"
-                      }`}
-                    >
                       <span
-                        className={`w-1.5 h-1.5 rounded-full ${
+                        className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium border ${
                           isCircuitOnline
-                            ? "bg-emerald-500"
+                            ? "bg-emerald-50 text-emerald-700 border-emerald-200/80 dark:bg-emerald-950/40 dark:text-emerald-400 dark:border-emerald-800/60"
                             : isCircuitWarning
-                            ? "bg-amber-500"
-                            : "bg-rose-500"
+                            ? "bg-amber-50 text-amber-700 border-amber-200/80 dark:bg-amber-950/40 dark:text-amber-400 dark:border-amber-800/60"
+                            : "bg-rose-50 text-rose-700 border-rose-200/80 dark:bg-rose-950/40 dark:text-rose-400 dark:border-rose-800/60"
                         }`}
-                      />
-                      {isCircuitOnline
-                        ? "Online"
-                        : isCircuitWarning
-                        ? "Warning"
-                        : "Offline"}
-                    </span>
+                      >
+                        <span
+                          className={`w-1.5 h-1.5 rounded-full ${
+                            isCircuitOnline
+                              ? "bg-emerald-500"
+                              : isCircuitWarning
+                              ? "bg-amber-500"
+                              : "bg-rose-500"
+                          }`}
+                        />
+                        {isCircuitOnline
+                          ? "Online"
+                          : isCircuitWarning
+                          ? "Warning"
+                          : "Offline"}
+                      </span>
+                    </div>
+
+                    {/* Middle specs */}
+                    <div className="mt-3.5 space-y-2 text-xs sm:text-sm">
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500 dark:text-slate-400">
+                          WAN / IP Address:
+                        </span>
+                        <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
+                          {circuit.ipAddress}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500 dark:text-slate-400">
+                          Interface:
+                        </span>
+                        <span className="font-mono text-blue-600 dark:text-blue-400 font-semibold">
+                          {circuit.interface}
+                        </span>
+                      </div>
+
+                      <div className="flex items-center justify-between">
+                        <span className="text-slate-500 dark:text-slate-400">
+                          {circuit.latencyMs !== undefined ? "Latency / RTT:" : "Configured CIR:"}
+                        </span>
+                        <span className="font-semibold text-slate-800 dark:text-slate-200">
+                          {circuit.latencyMs !== undefined
+                            ? `${circuit.latencyMs} ms`
+                            : circuit.configuredCIR}
+                        </span>
+                      </div>
+
+                      {(circuit.jitterMs !== undefined || circuit.lossPercent !== undefined) && (
+                        <div className="flex items-center justify-between">
+                          <span className="text-slate-500 dark:text-slate-400">
+                            Jitter / Packet Loss:
+                          </span>
+                          <span className="font-mono text-xs font-semibold text-slate-700 dark:text-slate-300">
+                            {circuit.jitterMs ?? 0} ms · {circuit.lossPercent ?? 0}% loss
+                          </span>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Ordered Topology Hops (from GET /api/v1/sites/{id}) */}
+                    {circuit.nodes && circuit.nodes.length > 0 && (
+                      <div className="mt-4 pt-3 border-t border-slate-100 dark:border-[#14233a]">
+                        <span className="block text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500 mb-2">
+                          Ordered Topology Hops ({circuit.nodes.length})
+                        </span>
+                        <div className="space-y-1.5">
+                          {circuit.nodes.map((hop) => {
+                            const hopUp = hop.status.toLowerCase() === "online" || hop.status.toLowerCase() === "up";
+                            const hopWarn = hop.status.toLowerCase() === "warning" || hop.status.toLowerCase() === "degraded";
+                            return (
+                              <div
+                                key={hop.id || `${hop.hopOrder}-${hop.nodeName}`}
+                                className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-slate-50/80 dark:bg-[#0b1628] border border-slate-100 dark:border-[#14233a] text-xs"
+                              >
+                                <div className="flex items-center gap-2 min-w-0">
+                                  <span className="w-5 h-5 rounded-md bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-400 font-mono text-[10px] font-bold flex items-center justify-center shrink-0">
+                                    {hop.hopOrder}
+                                  </span>
+                                  <span className="font-semibold text-slate-800 dark:text-slate-200 truncate">
+                                    {hop.nodeName}
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2.5 shrink-0 font-mono text-[11px]">
+                                  <span className="text-slate-500 dark:text-slate-400">
+                                    {hop.ipAddress}
+                                  </span>
+                                  {hop.rttMs !== undefined && (
+                                    <span className="text-emerald-600 dark:text-emerald-400 font-semibold">
+                                      {hop.rttMs} ms
+                                    </span>
+                                  )}
+                                  <span
+                                    title={hop.status}
+                                    className={`w-2 h-2 rounded-full ${
+                                      hopUp
+                                        ? "bg-emerald-500"
+                                        : hopWarn
+                                        ? "bg-amber-500"
+                                        : "bg-rose-500"
+                                    }`}
+                                  />
+                                </div>
+                              </div>
+                            );
+                          })}
+                        </div>
+                      </div>
+                    )}
                   </div>
 
-                  {/* Middle specs */}
-                  <div className="mt-3.5 space-y-2 text-xs sm:text-sm">
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500 dark:text-slate-400">
-                        IP Address:
-                      </span>
-                      <span className="font-mono font-semibold text-slate-800 dark:text-slate-200">
-                        {circuit.ipAddress}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500 dark:text-slate-400">
-                        Interface:
-                      </span>
-                      <span className="font-mono text-blue-600 dark:text-blue-400 font-semibold">
-                        {circuit.interface}
-                      </span>
-                    </div>
-
-                    <div className="flex items-center justify-between">
-                      <span className="text-slate-500 dark:text-slate-400">
-                        Configured CIR:
-                      </span>
-                      <span className="font-semibold text-slate-800 dark:text-slate-200">
-                        {circuit.configuredCIR}
-                      </span>
-                    </div>
+                  {/* Footer */}
+                  <div className="border-t border-slate-100 dark:border-[#14233a] pt-3 mt-4 flex items-center justify-between gap-2 text-xs text-slate-400 dark:text-slate-500">
+                    <span>Connected Nodes: {circuit.connectedNodes}</span>
+                    {circuit.id && (
+                      <button
+                        type="button"
+                        onClick={() => setEditingCircuit(circuit)}
+                        className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[11px] font-semibold text-blue-600 dark:text-blue-400 bg-blue-50 dark:bg-blue-950/40 border border-blue-200/70 dark:border-blue-800/50 hover:bg-blue-100 dark:hover:bg-blue-900/50 transition-colors cursor-pointer"
+                      >
+                        <Activity size={12} />
+                        <span>Update Health</span>
+                      </button>
+                    )}
                   </div>
                 </div>
-
-                {/* Footer */}
-                <div className="border-t border-slate-100 dark:border-[#14233a] pt-3 mt-4 text-xs text-slate-400 dark:text-slate-500">
-                  Connected Nodes: {circuit.connectedNodes}
-                </div>
-              </div>
-            );
-          })}
-        </div>
+              );
+            })}
+          </div>
+        )}
       </div>
+
+      {/* ─── Update Underlay Health Modal (PATCH /api/v1/sites/telemetry/underlay-health) ─── */}
+      <UnderlayHealthModal
+        isOpen={Boolean(editingCircuit)}
+        circuit={editingCircuit}
+        siteName={site.name}
+        onClose={() => setEditingCircuit(null)}
+        onUpdated={async () => {
+          if (onUnderlayHealthUpdated) {
+            await onUnderlayHealthUpdated();
+          } else if (onRefreshUnderlays) {
+            onRefreshUnderlays();
+          }
+        }}
+      />
     </div>
   );
 };

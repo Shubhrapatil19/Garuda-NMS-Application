@@ -1,16 +1,38 @@
 "use client";
 
-import React from "react";
+import React, { useState, useEffect } from "react";
 import {
   Server,
   Network,
-  Radio,
   Layers,
-  Building2,
 } from "lucide-react";
 import KpiCard from "@/components/KpiCard";
+import { siteService, SiteSummaryCounts } from "@/services/siteService";
 
 export default function SummaryView() {
+  const [siteSummary, setSiteSummary] = useState<SiteSummaryCounts | null>(null);
+
+  useEffect(() => {
+    let isMounted = true;
+    const timer = setTimeout(() => {
+      void siteService
+        .getSummaryCounts()
+        .then((counts) => {
+          if (isMounted) setSiteSummary(counts);
+        })
+        .catch(() => {});
+    }, 0);
+    return () => {
+      isMounted = false;
+      clearTimeout(timer);
+    };
+  }, []);
+
+  const totalSites = siteSummary?.total ?? 0;
+  const onlineSites = siteSummary?.online ?? 0;
+  const warningSites = siteSummary?.warning ?? 0;
+  const offlineSites = siteSummary?.offline ?? 0;
+
   return (
     <div className="space-y-6 animate-fade-in pb-8">
       {/* ─── Header ─── */}
@@ -25,29 +47,29 @@ export default function SummaryView() {
 
       {/* ─── Top Row: 3 Dashboard-Style Executive KPI Cards ─── */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
-        {/* Card 1: MONITORED SITES */}
+        {/* Card 1: MONITORED SITES (GET /api/v1/sites/summary-counts) */}
         <KpiCard
           id="monitored-sites"
           title="Monitored Sites"
-          value={634}
-          enableCountUp={true}
+          value={totalSites}
+          enableCountUp={false}
           countUpDuration={1200}
           countUpDelay={0}
           icon={<Network size={18} />}
           variant="blue"
           badge={{
-            text: "590 Online",
+            text: `${onlineSites} Online`,
             variant: "emerald",
           }}
           footer={
             <div className="mt-3 pt-3 border-t border-slate-100 dark:border-[#14233a] text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between">
               <span className="flex items-center gap-1.5 font-medium">
-                <span className="w-1.5 h-1.5 rounded-full bg-blue-500" />
-                37 Partial Online
+                <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                {warningSites} Warning
               </span>
               <span className="font-semibold text-rose-500 dark:text-rose-400 flex items-center gap-1.5">
                 <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
-                7 Offline
+                {offlineSites} Offline
               </span>
             </div>
           }

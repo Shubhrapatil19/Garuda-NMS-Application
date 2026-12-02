@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef, useEffect, useCallback } from "react";
+import React, { useState, useRef, useEffect, useCallback, useMemo } from "react";
 import {
   RotateCcw,
   Box,
@@ -10,7 +10,6 @@ import {
   Activity,
   Cpu,
   Server,
-  Wifi,
 } from "lucide-react";
 import { CarrierSite } from "@/data/sitesData";
 
@@ -62,18 +61,49 @@ interface QuadFace {
   ports?: Point2D[];
 }
 
+interface LeafNode3D {
+  id: string;
+  parentX: number;
+  x: number;
+  y: number;
+  z: number;
+  label: string;
+  role: string;
+  ip: string;
+  rtt: string;
+  status: "online" | "warning" | "offline";
+}
+
+function getStatusHex(status: string): string {
+  const s = status.toLowerCase();
+  if (s === "offline" || s === "down") return "#ef4444";
+  if (s === "warning" || s === "degraded") return "#f59e0b";
+  return "#10b981";
+}
+
+function normalizeHopStatus(status: string): "online" | "warning" | "offline" {
+  const s = status.toLowerCase();
+  if (s === "offline" || s === "down") return "offline";
+  if (s === "warning" || s === "degraded") return "warning";
+  return "online";
+}
+
 export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
   const [is2DFallback, setIs2DFallback] = useState(false);
   const [hoveredNode, setHoveredNode] = useState<NodeHitbox | null>(null);
-  const [tooltipPos, setTooltipPos] = useState<{ x: number; y: number } | null>(null);
+  const [tooltipPos, setTooltipPos] = useState<{
+    x: number;
+    y: number;
+    containerWidth: number;
+  } | null>(null);
 
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   // Default camera angles
-  const rotYRef = useRef(-16); // Yaw (degrees)
-  const rotXRef = useRef(22);  // Pitch (degrees tilted down from above)
-  const zoomRef = useRef(1.05); // Zoom scale
+  const rotYRef = useRef(-16);
+  const rotXRef = useRef(22);
+  const zoomRef = useRef(1.05);
   const velXRef = useRef(0);
   const velYRef = useRef(0);
   const isDraggingRef = useRef(false);
@@ -83,13 +113,8 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
   const nodeHitboxesRef = useRef<NodeHitbox[]>([]);
   const hoveredNodeIdRef = useRef<string | null>(null);
 
-  // Status colors
-  const isWarning = site.status === "warning";
-  const isOffline = site.status === "offline";
-  const statusColor = isOffline ? "#ef4444" : isWarning ? "#f59e0b" : "#10b981";
-  const cableColor = isOffline ? "#f43f5e" : isWarning ? "#f59e0b" : "#10b981";
+  const statusColor = getStatusHex(site.status);
 
-  // Reset to default angle
   const handleReset = () => {
     rotYRef.current = -16;
     rotXRef.current = 22;
@@ -104,66 +129,105 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
     zoomRef.current = Math.max(0.7, Math.min(1.45, zoomRef.current + delta));
   };
 
-  // 3D Chassis Node Definitions (Standard Cartesian: X right, Y up, Z towards viewer)
-  const chassisList = [
-    {
-      id: "router-01",
-      name: site.primaryRouter,
-      role: "Primary Gateway Router",
-      hardware: site.hardwareModel,
-      ip: site.ipRange ? `${site.ipRange.split(".0/")[0]}.1` : "10.40.10.1",
-      bandwidth: site.throughput || "18.4 Gbps",
-      latency: site.latency || "14.2 ms",
-      pos: { x: 0, y: 95, z: 0 },
-      size: { w: 135, h: 28, d: 68 },
-      status: site.status,
-    },
-    {
-      id: "core-01",
-      name: "Core Distribution Fabric",
-      role: "High-Speed L3 Spine",
-      hardware: "L3 Spine Fabric Engine",
-      ip: site.ipRange ? `${site.ipRange.split(".0/")[0]}.254` : "10.40.10.254",
-      bandwidth: "40 Gbps Interlink",
-      latency: "Sub-1ms Bus",
-      pos: { x: 0, y: 22, z: 0 },
-      size: { w: 155, h: 32, d: 74 },
-      status: site.status,
-    },
-    {
-      id: "cpe-left",
-      name: "CPE Branch Gateway 1",
-      role: "LAN & DIA Termination",
-      hardware: "Cisco Catalyst 1000",
-      ip: site.ipRange ? `${site.ipRange.split(".0/")[0]}.2` : "10.40.10.2",
-      bandwidth: site.circuits[0]?.configuredCIR || "6 Mbps",
-      interface: site.circuits[0]?.interface || "lan1",
-      pos: { x: -125, y: -52, z: 15 },
-      size: { w: 112, h: 26, d: 62 },
-      status: isOffline ? "offline" : "online",
-    },
-    {
-      id: "cpe-right",
-      name: "CPE Branch Gateway 2",
-      role: "WAN MPLS Gateway",
-      hardware: "Arista 7050SX3",
-      ip: site.ipRange ? `${site.ipRange.split(".0/")[0]}.3` : "10.40.10.3",
-      bandwidth: site.circuits[1]?.configuredCIR || "6 Mbps",
-      interface: site.circuits[1]?.interface || "wan",
-      pos: { x: 125, y: -52, z: 15 },
-      size: { w: 112, h: 26, d: 62 },
-      status: isWarning ? "warning" : isOffline ? "offline" : "online",
-    },
-  ];
+  // Build 100% API-driven 3D chassis list (Primary Router + Site Aggregator + Underlay Links)
+  const { chassisList, underlayEntries, leafNodes } = useMemo(() => {
+    const circuits = site.circuits || [];
+    const onlineCircuitCount = circuits.filter((c) => c.status === "online").length;
+    const totalUnderlays = circuits.length || site.underlayCount || 0;
 
-  // Leaf Underlay Drops (resting on floor grid at y = -120)
-  const leafNodes = [
-    { id: "leaf-1", x: -160, y: -120, z: 25, label: "lan1-A", role: "VLAN 10 Workstation Drop", ip: "192.168.10.11", cir: "1 Gbps Full Duplex" },
-    { id: "leaf-2", x: -125, y: -120, z: 25, label: "lan1-B", role: "VLAN 20 VoIP Drop", ip: "192.168.20.15", cir: "1 Gbps Full Duplex" },
-    { id: "leaf-3", x: -90, y: -120, z: 25, label: "lan1-C", role: "VLAN 30 WiFi AP Controller", ip: "192.168.30.22", cir: "1 Gbps Full Duplex" },
-    { id: "leaf-4", x: 105, y: -120, z: 25, label: "wan1-A", role: "Primary DIA Fiber Trunk", ip: site.circuits[0]?.ipAddress || "121.244.104.198", cir: site.circuits[0]?.configuredCIR || "6 Mbps" },
-    { id: "leaf-5", x: 145, y: -120, z: 25, label: "wan1-B", role: "Backup MPLS L3VPN Trunk", ip: site.circuits[1]?.ipAddress || "10.200.66.14", cir: site.circuits[1]?.configuredCIR || "6 Mbps" },
-  ];
+    const baseChassis = [
+      {
+        id: "router-01",
+        name: site.primaryRouter,
+        role: "Primary CPE Router",
+        hardware: site.hardwareModel,
+        ip: circuits[0]?.ipAddress || site.devices?.[0]?.ip || "—",
+        bandwidth: site.packetLoss
+          ? `Avg Loss: ${site.packetLoss}`
+          : `${totalUnderlays} Underlay(s)`,
+        latency: site.latency,
+        interface: undefined as string | undefined,
+        pos: { x: 0, y: 95, z: 0 },
+        size: { w: 135, h: 28, d: 68 },
+        status: site.status,
+      },
+      {
+        id: "site-aggregator",
+        name: site.name,
+        role: "Site Underlay Fabric",
+        hardware: `${totalUnderlays} Configured Underlay(s)`,
+        ip: site.serviceId,
+        bandwidth: `${onlineCircuitCount}/${totalUnderlays} Underlay(s) Online`,
+        latency: site.latency,
+        interface: undefined as string | undefined,
+        pos: { x: 0, y: 22, z: 0 },
+        size: { w: 155, h: 32, d: 74 },
+        status: site.status,
+      },
+    ];
+
+    const uEntries = circuits.map((c, idx) => {
+      const count = circuits.length;
+      const posX =
+        count === 1
+          ? 0
+          : count === 2
+          ? idx === 0
+            ? -125
+            : 125
+          : Math.round(-150 + (idx * 300) / (count - 1));
+
+      return {
+        id: c.id || `underlay-${idx}`,
+        name: c.name,
+        role: c.type,
+        hardware:
+          c.jitterMs !== undefined || c.lossPercent !== undefined
+            ? `Jitter: ${c.jitterMs ?? 0} ms · Loss: ${c.lossPercent ?? 0}%`
+            : undefined,
+        ip: c.ipAddress,
+        bandwidth: c.connectedNodes,
+        latency: c.latencyMs !== undefined ? `${c.latencyMs} ms` : undefined,
+        interface: c.interface,
+        pos: { x: posX, y: -52, z: 15 },
+        size: { w: 112, h: 26, d: 62 },
+        status: c.status,
+        nodes: c.nodes || [],
+      };
+    });
+
+    // Build leaf hops strictly from API underlay nodes (zero hardcoded dummy drops)
+    const leaves: LeafNode3D[] = [];
+    uEntries.forEach((u) => {
+      const hops = u.nodes;
+      if (hops.length === 0) return;
+      const spreadSpan = Math.min(110, Math.max(40, (hops.length - 1) * 38));
+      hops.forEach((hop, hIdx) => {
+        const offsetX =
+          hops.length === 1
+            ? 0
+            : -spreadSpan / 2 + (hIdx * spreadSpan) / (hops.length - 1);
+        leaves.push({
+          id: hop.id || `${u.id}-hop-${hop.hopOrder}-${hIdx}`,
+          parentX: u.pos.x,
+          x: Math.round(u.pos.x + offsetX),
+          y: -120,
+          z: 25,
+          label: hop.nodeName,
+          role: `${u.name} · Hop #${hop.hopOrder}`,
+          ip: hop.ipAddress,
+          rtt: hop.rttMs !== undefined ? `${hop.rttMs} ms RTT` : "Active Hop",
+          status: normalizeHopStatus(hop.status),
+        });
+      });
+    });
+
+    return {
+      chassisList: [...baseChassis, ...uEntries],
+      underlayEntries: uEntries,
+      leafNodes: leaves,
+    };
+  }, [site]);
 
   // 3D Projection Matrix Transformation
   const project3D = useCallback(
@@ -183,24 +247,21 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
       const cosX = Math.cos(radX);
       const sinX = Math.sin(radX);
 
-      // 1. Rotate around Y axis (Yaw)
       const rx = p.x * cosY + p.z * sinY;
       const ry = p.y;
       const rz = -p.x * sinY + p.z * cosY;
 
-      // 2. Pitch camera down by pitch angle (looking from above)
       const vx = rx;
       const vy = ry * cosX - rz * sinX;
       const vz = ry * sinX + rz * cosX;
 
-      // 3. Perspective Projection
       const cameraDistance = 560;
       const fov = 420;
       const scale = (fov / (cameraDistance - vz)) * zoom;
 
       return {
         x: width / 2 + vx * scale,
-        y: height / 2 - vy * scale, // Minus sign: positive world Y is UP, canvas Y is DOWN
+        y: height / 2 - vy * scale,
         z_view: vz,
         scale,
       };
@@ -219,11 +280,9 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
       const cosX = Math.cos(radX);
       const sinX = Math.sin(radX);
 
-      // Rotate around Y
       const n_ry = ny;
       const n_rz = -nx * sinY + nz * cosY;
 
-      // Rotate around X (view space Z component)
       return n_ry * sinX + n_rz * cosX;
     },
     []
@@ -277,13 +336,12 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
       const floorY = -120;
       const gridSize = 260;
       const gridSteps = 10;
-      ctx.strokeStyle = "rgba(203, 213, 225, 0.45)"; // Crisp slate-300 grid lines
+      ctx.strokeStyle = "rgba(203, 213, 225, 0.45)";
       ctx.lineWidth = 1;
 
       for (let i = -gridSteps; i <= gridSteps; i++) {
         const coord = (i / gridSteps) * gridSize;
 
-        // X-parallel lines
         const p1 = project({ x: -gridSize, y: floorY, z: coord });
         const p2 = project({ x: gridSize, y: floorY, z: coord });
         ctx.beginPath();
@@ -291,7 +349,6 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
         ctx.lineTo(p2.x, p2.y);
         ctx.stroke();
 
-        // Z-parallel lines
         const p3 = project({ x: coord, y: floorY, z: -gridSize });
         const p4 = project({ x: coord, y: floorY, z: gridSize });
         ctx.beginPath();
@@ -300,7 +357,6 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
         ctx.stroke();
       }
 
-      // Collect Screen Hitboxes for Hover Detection
       const currentHitboxes: NodeHitbox[] = [];
 
       // ─── 2. CONTACT GROUND SHADOWS BENEATH CHASSIS ───
@@ -325,11 +381,16 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
       });
 
       // ─── 3. 3D CONNECTING CABLES WITH MOVING DATA PACKETS ───
-      const draw3DCable = (pA: Point3D, pB: Point3D, color: string, pulse: boolean, pulseSpeed = 1) => {
+      const draw3DCable = (
+        pA: Point3D,
+        pB: Point3D,
+        color: string,
+        pulse: boolean,
+        pulseSpeed = 1
+      ) => {
         const pt1 = project(pA);
         const pt2 = project(pB);
 
-        // Cable shadow on floor
         const sA = project({ x: pA.x, y: floorY, z: pA.z });
         const sB = project({ x: pB.x, y: floorY, z: pB.z });
         ctx.strokeStyle = "rgba(15, 23, 42, 0.04)";
@@ -339,7 +400,6 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
         ctx.lineTo(sB.x, sB.y);
         ctx.stroke();
 
-        // Core Cable Line
         ctx.strokeStyle = color;
         ctx.lineWidth = 3;
         ctx.lineCap = "round";
@@ -348,7 +408,6 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
         ctx.lineTo(pt2.x, pt2.y);
         ctx.stroke();
 
-        // Traveling Light Packets
         if (pulse) {
           const t = (pulseOffsetRef.current * pulseSpeed) % 1;
           const px = pt1.x + (pt2.x - pt1.x) * t;
@@ -364,26 +423,34 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
         }
       };
 
-      // Blue Cable: Gateway (y=95 - 14) to Core (y=22 + 16)
+      // Primary Router (y=95 - 14) to Site Fabric (y=22 + 16)
       draw3DCable({ x: 0, y: 81, z: 0 }, { x: 0, y: 38, z: 0 }, "#2563eb", true, 1.2);
 
-      // Green Link: Core (y=22 - 16) to Left CPE (y=-52 + 13)
-      draw3DCable({ x: -35, y: 6, z: 0 }, { x: -125, y: -39, z: 15 }, cableColor, true, 1);
-
-      // Green Link: Core (y=22 - 16) to Right CPE (y=-52 + 13)
-      draw3DCable({ x: 35, y: 6, z: 0 }, { x: 125, y: -39, z: 15 }, cableColor, true, 1);
-
-      // Drops from Left CPE to 3 Floor Leaves
-      leafNodes.slice(0, 3).forEach((leaf) => {
-        draw3DCable({ x: -125, y: -65, z: 15 }, { x: leaf.x, y: leaf.y + 6, z: leaf.z }, cableColor, false);
+      // Site Fabric to each dynamic Underlay Link
+      underlayEntries.forEach((u) => {
+        const linkColor = getStatusHex(u.status);
+        const anchorX = Math.max(-45, Math.min(45, Math.round(u.pos.x * 0.28)));
+        draw3DCable(
+          { x: anchorX, y: 6, z: 0 },
+          { x: u.pos.x, y: u.pos.y + 13, z: u.pos.z },
+          linkColor,
+          u.status !== "offline",
+          1
+        );
       });
 
-      // Drops from Right CPE to 2 Floor Leaves
-      leafNodes.slice(3, 5).forEach((leaf) => {
-        draw3DCable({ x: 125, y: -65, z: 15 }, { x: leaf.x, y: leaf.y + 6, z: leaf.z }, cableColor, false);
+      // Drops from each Underlay Link to its real API Hop Nodes (when present)
+      leafNodes.forEach((leaf) => {
+        const leafColor = getStatusHex(leaf.status);
+        draw3DCable(
+          { x: leaf.parentX, y: -65, z: 15 },
+          { x: leaf.x, y: leaf.y + 6, z: leaf.z },
+          leafColor,
+          false
+        );
       });
 
-      // ─── 4. BUILD 3D SOLID CHASSIS FACES WITH ACCURATE LIGHTING ───
+      // ─── 4. BUILD 3D SOLID CHASSIS FACES ───
       const renderQueue: QuadFace[] = [];
 
       chassisList.forEach((chassis) => {
@@ -394,6 +461,7 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
 
         const center2D = project(pos);
         const isHovered = hoveredNodeIdRef.current === chassis.id;
+        const chassisLedColor = getStatusHex(chassis.status);
 
         currentHitboxes.push({
           id: chassis.id,
@@ -410,115 +478,98 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
           radius: (size.w / 2) * center2D.scale * 0.9,
         });
 
-        // 8 Vertices (Y up: pos.y + hh is Top, pos.y - hh is Bottom)
         const v = [
-          { x: pos.x - hw, y: pos.y + hh, z: pos.z - hd }, // 0: Top-Back-Left
-          { x: pos.x + hw, y: pos.y + hh, z: pos.z - hd }, // 1: Top-Back-Right
-          { x: pos.x + hw, y: pos.y + hh, z: pos.z + hd }, // 2: Top-Front-Right
-          { x: pos.x - hw, y: pos.y + hh, z: pos.z + hd }, // 3: Top-Front-Left
-          { x: pos.x - hw, y: pos.y - hh, z: pos.z - hd }, // 4: Bottom-Back-Left
-          { x: pos.x + hw, y: pos.y - hh, z: pos.z - hd }, // 5: Bottom-Back-Right
-          { x: pos.x + hw, y: pos.y - hh, z: pos.z + hd }, // 6: Bottom-Front-Right
-          { x: pos.x - hw, y: pos.y - hh, z: pos.z + hd }, // 7: Bottom-Front-Left
+          { x: pos.x - hw, y: pos.y + hh, z: pos.z - hd },
+          { x: pos.x + hw, y: pos.y + hh, z: pos.z - hd },
+          { x: pos.x + hw, y: pos.y + hh, z: pos.z + hd },
+          { x: pos.x - hw, y: pos.y + hh, z: pos.z + hd },
+          { x: pos.x - hw, y: pos.y - hh, z: pos.z - hd },
+          { x: pos.x + hw, y: pos.y - hh, z: pos.z - hd },
+          { x: pos.x + hw, y: pos.y - hh, z: pos.z + hd },
+          { x: pos.x - hw, y: pos.y - hh, z: pos.z + hd },
         ];
 
         const pv = v.map((pt) => project(pt));
 
-        // 6 Solid Quads with outward normal vectors
         const faces = [
-          // 1. TOP FACE: Normal = (0, 1, 0)
           {
             idx: [0, 3, 2, 1],
             norm: { x: 0, y: 1, z: 0 },
-            color: isHovered ? "#3b537a" : "#222f42", // Metallic slate highlight
+            color: isHovered ? "#3b537a" : "#222f42",
             stroke: isHovered ? "#38bdf8" : "#374a63",
           },
-          // 2. FRONT FACE: Normal = (0, 0, 1)
           {
             idx: [3, 7, 6, 2],
             norm: { x: 0, y: 0, z: 1 },
-            color: isHovered ? "#16233b" : "#0d1527", // Deep enterprise matte black
+            color: isHovered ? "#16233b" : "#0d1527",
             stroke: isHovered ? "#38bdf8" : "#1a2538",
             isFront: true,
           },
-          // 3. RIGHT FACE: Normal = (1, 0, 0)
           {
             idx: [2, 6, 5, 1],
             norm: { x: 1, y: 0, z: 0 },
             color: isHovered ? "#1e2c44" : "#141c2c",
             stroke: isHovered ? "#38bdf8" : "#243247",
           },
-          // 4. LEFT FACE: Normal = (-1, 0, 0)
           {
             idx: [0, 4, 7, 3],
             norm: { x: -1, y: 0, z: 0 },
             color: isHovered ? "#1e2c44" : "#141c2c",
             stroke: isHovered ? "#38bdf8" : "#243247",
           },
-          // 5. BOTTOM FACE: Normal = (0, -1, 0)
-          {
-            idx: [7, 4, 5, 6],
-            norm: { x: 0, y: -1, z: 0 },
-            color: "#0a0f1d",
-            stroke: "#0f172a",
-          },
-          // 6. BACK FACE: Normal = (0, 0, -1)
           {
             idx: [1, 5, 4, 0],
             norm: { x: 0, y: 0, z: -1 },
-            color: "#0f172a",
-            stroke: "#192437",
+            color: "#090f1d",
+            stroke: "#131c2e",
+          },
+          {
+            idx: [4, 5, 6, 7],
+            norm: { x: 0, y: -1, z: 0 },
+            color: "#060a14",
+            stroke: "#0f172a",
           },
         ];
 
-        faces.forEach((face) => {
-          // Check outward normal in view coordinates
-          const nzView = getNormalZ(face.norm.x, face.norm.y, face.norm.z, yaw, pitch);
-          if (nzView <= 0.001) return; // Backface culling: discard backfacing faces!
+        faces.forEach((f) => {
+          const nzView = getNormalZ(f.norm.x, f.norm.y, f.norm.z, yaw, pitch);
+          if (nzView <= 0) return;
 
-          const pts = face.idx.map((i) => pv[i]);
-          const avgZ = (pts[0].z_view + pts[1].z_view + pts[2].z_view + pts[3].z_view) / 4;
+          const pts = f.idx.map((i) => pv[i]);
+          const avgZ = pts.reduce((sum, pt) => sum + pt.z_view, 0) / 4;
 
-          let ledPoint: Point2D | undefined;
           let frontCenter: Point2D | undefined;
-          let ports: Point2D[] = [];
+          let ledPoint: Point2D | undefined;
+          const ports: Point2D[] = [];
 
-          if (face.isFront) {
-            // Front faceplate center
+          if (f.isFront) {
             frontCenter = project({ x: pos.x, y: pos.y, z: pos.z + hd + 1 });
+            ledPoint = project({ x: pos.x + hw * 0.65, y: pos.y, z: pos.z + hd + 1 });
 
-            // Project status LED on the right side of the front faceplate
-            const led3D = {
-              x: pos.x + hw - 14,
-              y: pos.y,
-              z: pos.z + hd + 1,
-            };
-            ledPoint = project(led3D);
-
-            // Project 4 tiny RJ45 port slots on the left side of the front faceplate
-            ports = [-hw + 16, -hw + 32, -hw + 48, -hw + 64].map((px) =>
-              project({ x: pos.x + px, y: pos.y, z: pos.z + hd + 1 })
-            );
+            for (let pIdx = -3; pIdx <= 0; pIdx++) {
+              const px = pos.x - hw * 0.48 + (pIdx + 3) * (hw * 0.22);
+              ports.push(project({ x: px, y: pos.y, z: pos.z + hd + 1 }));
+            }
           }
 
           renderQueue.push({
             pts,
-            color: face.color,
-            stroke: face.stroke,
+            color: f.color,
+            stroke: f.stroke,
             strokeWidth: isHovered ? 2 : 1,
             avgZ,
-            isFront: face.isFront,
+            isFront: f.isFront,
             chassisId: chassis.id,
             isHovered,
             frontCenter,
             ledPos: ledPoint,
-            ledColor: statusColor,
+            ledColor: chassisLedColor,
             ports,
           });
         });
       });
 
-      // ─── 5. BUILD 3D SOLID CYLINDRICAL DISKS (LEAF NODES) ───
+      // ─── 5. BUILD 3D SOLID CYLINDRICAL DISKS (API HOP NODES ONLY) ───
       leafNodes.forEach((leaf) => {
         const radius = 10;
         const heightCyl = 10;
@@ -527,13 +578,50 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
         const leafCenter = project({ x: leaf.x, y: leaf.y, z: leaf.z });
         const isHovered = hoveredNodeIdRef.current === leaf.id;
 
+        const sideFill =
+          leaf.status === "offline"
+            ? isHovered
+              ? "#dc2626"
+              : "#b91c1c"
+            : leaf.status === "warning"
+            ? isHovered
+              ? "#d97706"
+              : "#b45309"
+            : isHovered
+            ? "#059669"
+            : "#047857";
+        const sideStroke =
+          leaf.status === "offline"
+            ? "#991b1b"
+            : leaf.status === "warning"
+            ? "#92400e"
+            : "#065f46";
+        const topFill =
+          leaf.status === "offline"
+            ? isHovered
+              ? "#f87171"
+              : "#ef4444"
+            : leaf.status === "warning"
+            ? isHovered
+              ? "#fbbf24"
+              : "#f59e0b"
+            : isHovered
+            ? "#34d399"
+            : "#10b981";
+        const topStroke =
+          leaf.status === "offline"
+            ? "#fca5a5"
+            : leaf.status === "warning"
+            ? "#fcd34d"
+            : "#34d399";
+
         currentHitboxes.push({
           id: leaf.id,
-          title: `Port: ${leaf.label}`,
+          title: leaf.label,
           role: leaf.role,
           ip: leaf.ip,
-          status: "online",
-          bandwidth: leaf.cir,
+          status: leaf.status,
+          latency: leaf.rtt,
           interface: leaf.label,
           screenX: leafCenter.x,
           screenY: leafCenter.y,
@@ -544,7 +632,6 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
         const botY = leaf.y - heightCyl / 2;
         const topCenter = project({ x: leaf.x, y: topY, z: leaf.z });
 
-        // Cylinder side quads
         for (let i = 0; i < segments; i++) {
           const a1 = (i / segments) * Math.PI * 2;
           const a2 = ((i + 1) / segments) * Math.PI * 2;
@@ -554,14 +641,13 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
           const pBot2 = project({ x: leaf.x + Math.cos(a2) * radius, y: botY, z: leaf.z + Math.sin(a2) * radius });
           const pBot1 = project({ x: leaf.x + Math.cos(a1) * radius, y: botY, z: leaf.z + Math.sin(a1) * radius });
 
-          // Mid angle normal
           const midA = (a1 + a2) / 2;
           const nzView = getNormalZ(Math.cos(midA), 0, Math.sin(midA), yaw, pitch);
           if (nzView > 0) {
             renderQueue.push({
               pts: [pTop1, pTop2, pBot2, pBot1],
-              color: isHovered ? "#059669" : "#047857",
-              stroke: isHovered ? "#38bdf8" : "#065f46",
+              color: sideFill,
+              stroke: isHovered ? "#38bdf8" : sideStroke,
               strokeWidth: isHovered ? 1.5 : 0.5,
               avgZ: (pTop1.z_view + pTop2.z_view) / 2,
               chassisId: leaf.id,
@@ -570,7 +656,6 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
           }
         }
 
-        // Top circular face (always facing up, visible when pitched down)
         const nzTop = getNormalZ(0, 1, 0, yaw, pitch);
         if (nzTop > 0) {
           const topCirclePts: Point2D[] = [];
@@ -587,8 +672,8 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
 
           renderQueue.push({
             pts: topCirclePts,
-            color: isHovered ? "#34d399" : "#10b981",
-            stroke: isHovered ? "#38bdf8" : "#34d399",
+            color: topFill,
+            stroke: isHovered ? "#38bdf8" : topStroke,
             strokeWidth: isHovered ? 2 : 1,
             avgZ: topCenter.z_view + 1,
             chassisId: leaf.id,
@@ -597,11 +682,9 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
         }
       });
 
-      // Update hitboxes reference for mouse events
       nodeHitboxesRef.current = currentHitboxes;
 
-      // ─── 6. DEPTH SORT AND RENDER (PAINTER'S ALGORITHM) ───
-      // Farther objects (smaller avgZ in view space) rendered first, closer objects on top
+      // ─── 6. DEPTH SORT AND RENDER ───
       renderQueue.sort((a, b) => a.avgZ - b.avgZ);
 
       renderQueue.forEach((poly) => {
@@ -614,7 +697,6 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
         ctx.closePath();
         ctx.fill();
 
-        // Stroke Outline
         if (poly.stroke) {
           ctx.strokeStyle = poly.stroke;
           ctx.lineWidth = poly.strokeWidth;
@@ -626,9 +708,7 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
           ctx.shadowBlur = 0;
         }
 
-        // Front Faceplate Details: RJ45 Ports & Status LED
         if (poly.isFront) {
-          // Render RJ45 Port Slots
           if (poly.ports && poly.ports.length > 0) {
             poly.ports.forEach((ptPort) => {
               ctx.fillStyle = "#1e293b";
@@ -637,17 +717,14 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
               ctx.lineWidth = 0.8;
               ctx.strokeRect(ptPort.x - 3, ptPort.y - 3, 6, 6);
 
-              // Tiny green link light above port
-              ctx.fillStyle = "#10b981";
+              ctx.fillStyle = poly.ledColor || "#10b981";
               ctx.fillRect(ptPort.x - 1, ptPort.y - 5.5, 2, 1.5);
             });
           }
 
-          // Pulsing Front Status LED
           if (poly.ledPos && poly.ledColor) {
             const led = poly.ledPos;
 
-            // Soft glowing halo
             ctx.fillStyle = poly.ledColor;
             ctx.shadowColor = poly.ledColor;
             ctx.shadowBlur = 12;
@@ -656,7 +733,6 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
             ctx.fill();
             ctx.shadowBlur = 0;
 
-            // Bright core
             ctx.fillStyle = "#ffffff";
             ctx.beginPath();
             ctx.arc(led.x, led.y, 1.2, 0, Math.PI * 2);
@@ -677,9 +753,8 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
         cancelAnimationFrame(animFrameRef.current);
       }
     };
-  }, [is2DFallback, project3D, getNormalZ, cableColor, statusColor, site.status, site.primaryRouter, site.hardwareModel]);
+  }, [is2DFallback, project3D, getNormalZ, chassisList, underlayEntries, leafNodes]);
 
-  // Mouse interaction handlers
   const handleMouseDown = (e: React.MouseEvent) => {
     isDraggingRef.current = true;
     lastMouseRef.current = { x: e.clientX, y: e.clientY };
@@ -706,7 +781,6 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
       velYRef.current = -dy * 0.2;
       setHoveredNode(null);
     } else {
-      // Hover hit-test
       const hit = nodeHitboxesRef.current.find((h) => {
         const dist = Math.hypot(mx - h.screenX, my - h.screenY);
         return dist <= h.radius;
@@ -715,7 +789,11 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
       if (hit) {
         hoveredNodeIdRef.current = hit.id;
         setHoveredNode(hit);
-        setTooltipPos({ x: hit.screenX, y: hit.screenY });
+        setTooltipPos({
+          x: hit.screenX,
+          y: hit.screenY,
+          containerWidth: rect.width || 400,
+        });
       } else {
         hoveredNodeIdRef.current = null;
         setHoveredNode(null);
@@ -757,7 +835,7 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
               <button
                 type="button"
                 onClick={() => handleZoom(0.1)}
-                className="p-1 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-white dark:hover:bg-slate-700 transition-colors"
+                className="p-1 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-white dark:hover:bg-slate-700 transition-colors cursor-pointer"
                 title="Zoom in"
               >
                 <ZoomIn size={13} />
@@ -765,7 +843,7 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
               <button
                 type="button"
                 onClick={() => handleZoom(-0.1)}
-                className="p-1 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-white dark:hover:bg-slate-700 transition-colors"
+                className="p-1 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-white dark:hover:bg-slate-700 transition-colors cursor-pointer"
                 title="Zoom out"
               >
                 <ZoomOut size={13} />
@@ -773,7 +851,7 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
               <button
                 type="button"
                 onClick={handleReset}
-                className="p-1 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-white dark:hover:bg-slate-700 transition-colors"
+                className="p-1 rounded-lg text-slate-500 hover:text-slate-900 dark:text-slate-400 dark:hover:text-white hover:bg-white dark:hover:bg-slate-700 transition-colors cursor-pointer"
                 title="Reset rotation angle"
               >
                 <RotateCcw size={13} />
@@ -787,7 +865,7 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
               setIs2DFallback(!is2DFallback);
               setHoveredNode(null);
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200/90 dark:border-[#1e324d] bg-slate-50/80 dark:bg-[#0c1a2d] hover:bg-slate-100 dark:hover:bg-[#12243e] text-xs font-semibold text-slate-700 dark:text-slate-200 transition-all shadow-2xs"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200/90 dark:border-[#1e324d] bg-slate-50/80 dark:bg-[#0c1a2d] hover:bg-slate-100 dark:hover:bg-[#12243e] text-xs font-semibold text-slate-700 dark:text-slate-200 transition-all shadow-2xs cursor-pointer"
           >
             {is2DFallback ? (
               <>
@@ -829,7 +907,7 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
               <div
                 style={{
                   left: `${Math.min(
-                    (containerRef.current?.clientWidth || 400) - 240,
+                    tooltipPos.containerWidth - 240,
                     Math.max(16, tooltipPos.x - 110)
                   )}px`,
                   top: `${
@@ -838,13 +916,12 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
                 }}
                 className="absolute pointer-events-none z-30 w-56 sm:w-60 rounded-xl bg-slate-900/95 dark:bg-[#060c16]/95 backdrop-blur-md border border-slate-700/80 dark:border-blue-500/40 p-3.5 shadow-2xl animate-fade-in text-white text-xs select-none"
               >
-                {/* Header */}
                 <div className="flex items-center justify-between gap-2 border-b border-slate-700/60 pb-2">
                   <div className="font-bold text-xs sm:text-sm text-slate-100 truncate">
                     {hoveredNode.title}
                   </div>
                   <span
-                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                    className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold shrink-0 ${
                       hoveredNode.status === "online"
                         ? "bg-emerald-500/20 text-emerald-300 border border-emerald-500/40"
                         : hoveredNode.status === "warning"
@@ -865,7 +942,6 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
                   </span>
                 </div>
 
-                {/* Details */}
                 <div className="mt-2 space-y-1.5 text-[11px]">
                   <div className="flex items-center justify-between text-slate-400">
                     <span className="flex items-center gap-1">
@@ -881,9 +957,9 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
                     <div className="flex items-center justify-between text-slate-400">
                       <span className="flex items-center gap-1">
                         <Cpu size={12} className="text-purple-400" />
-                        Model:
+                        Info:
                       </span>
-                      <span className="font-mono text-slate-200 truncate max-w-30">
+                      <span className="font-mono text-slate-200 truncate max-w-34">
                         {hoveredNode.model}
                       </span>
                     </div>
@@ -893,7 +969,7 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
                     <div className="flex items-center justify-between text-slate-400">
                       <span className="flex items-center gap-1">
                         <Server size={12} className="text-cyan-400" />
-                        IP:
+                        Endpoint:
                       </span>
                       <span className="font-mono text-cyan-300 font-semibold">
                         {hoveredNode.ip}
@@ -903,10 +979,7 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
 
                   {hoveredNode.bandwidth && (
                     <div className="flex items-center justify-between text-slate-400">
-                      <span className="flex items-center gap-1">
-                        <Wifi size={12} className="text-emerald-400" />
-                        Bandwidth:
-                      </span>
+                      <span>Links / Hops:</span>
                       <span className="font-semibold text-slate-200">
                         {hoveredNode.bandwidth}
                       </span>
@@ -936,59 +1009,95 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
             )}
           </>
         ) : (
-          /* ─── 2D SCHEMATIC FALLBACK VIEW ─── */
-          <div className="w-full h-full flex flex-col items-center justify-center p-6 space-y-4">
-            {/* Top Gateway */}
+          /* ─── 2D SCHEMATIC FALLBACK VIEW (100% API DATA) ─── */
+          <div className="w-full h-full flex flex-col items-center justify-center p-6 space-y-4 overflow-y-auto">
+            {/* Primary CPE Router */}
             <div className="flex flex-col items-center">
               <div className="px-4 py-2 rounded-xl bg-slate-900 dark:bg-[#0f192a] text-white border border-slate-700 shadow-md text-xs font-mono font-semibold flex items-center gap-2">
-                <span className={`w-2.5 h-2.5 rounded-full ${statusColor === "#10b981" ? "bg-emerald-500" : statusColor === "#f59e0b" ? "bg-amber-500" : "bg-rose-500"}`} />
-                <span>Gateway: {site.primaryRouter}</span>
+                <span
+                  className="w-2.5 h-2.5 rounded-full"
+                  style={{ backgroundColor: statusColor }}
+                />
+                <span>Router: {site.primaryRouter}</span>
               </div>
               <div className="w-0.5 h-5 bg-blue-500" />
             </div>
 
-            {/* Core Aggregator */}
+            {/* Site Fabric */}
             <div className="flex flex-col items-center">
               <div className="px-4 py-2 rounded-xl bg-slate-800 dark:bg-[#12233c] text-white border border-slate-600 shadow-md text-xs font-mono font-semibold flex items-center gap-2">
                 <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
-                <span>Spine Core: {site.hardwareModel}</span>
+                <span>
+                  {site.name} ({site.hardwareModel})
+                </span>
               </div>
-              <div className="w-0.5 h-5 bg-emerald-500" />
+              <div
+                className="w-0.5 h-5"
+                style={{ backgroundColor: statusColor }}
+              />
             </div>
 
-            {/* Dual CPE Cards */}
-            <div className="w-full max-w-lg grid grid-cols-2 gap-3">
-              {site.circuits.map((c) => (
-                <div
-                  key={c.name}
-                  className="p-3 rounded-xl border border-slate-200 dark:border-[#1e324d] bg-slate-50 dark:bg-[#0c1a2d] text-center"
-                >
-                  <div className="text-xs font-bold text-slate-800 dark:text-white flex items-center justify-center gap-1.5">
-                    <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                    <span>{c.name}</span>
-                  </div>
-                  <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-1">
-                    {c.interface} · {c.configuredCIR}
-                  </div>
-                  <div className="text-[10px] font-mono text-cyan-600 dark:text-cyan-400 mt-0.5">
-                    {c.ipAddress}
-                  </div>
-                </div>
-              ))}
-            </div>
+            {/* Dual Underlays from API */}
+            {site.circuits.length === 0 ? (
+              <div className="text-xs text-slate-400 dark:text-slate-500 font-mono">
+                No underlays returned for this site.
+              </div>
+            ) : (
+              <div className="w-full max-w-lg grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {site.circuits.map((c) => {
+                  const dotHex = getStatusHex(c.status);
+                  return (
+                    <div
+                      key={c.id || c.name}
+                      className="p-3 rounded-xl border border-slate-200 dark:border-[#1e324d] bg-slate-50 dark:bg-[#0c1a2d] text-center"
+                    >
+                      <div className="text-xs font-bold text-slate-800 dark:text-white flex items-center justify-center gap-1.5">
+                        <span
+                          className="w-2 h-2 rounded-full"
+                          style={{ backgroundColor: dotHex }}
+                        />
+                        <span>{c.name}</span>
+                      </div>
+                      <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-1">
+                        {c.interface} · {c.latencyMs !== undefined ? `${c.latencyMs} ms` : c.configuredCIR}
+                      </div>
+                      <div className="text-[10px] font-mono text-cyan-600 dark:text-cyan-400 mt-0.5">
+                        {c.ipAddress}
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
 
-            {/* 5 Leaf Underlays */}
-            <div className="flex items-center justify-center gap-2 pt-1">
-              {leafNodes.map((leaf) => (
-                <div
-                  key={leaf.id}
-                  className="px-2 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-700/60 text-[10px] font-mono font-semibold text-emerald-800 dark:text-emerald-300 flex items-center gap-1"
-                >
-                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                  <span>{leaf.label}</span>
-                </div>
-              ))}
-            </div>
+            {/* Real API Topology Hops */}
+            {leafNodes.length > 0 ? (
+              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
+                {leafNodes.map((leaf) => (
+                  <div
+                    key={leaf.id}
+                    className="px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-[#0c1a2d] border border-slate-200 dark:border-[#1e324d] text-[10px] font-mono font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5"
+                  >
+                    <span
+                      className="w-1.5 h-1.5 rounded-full"
+                      style={{ backgroundColor: getStatusHex(leaf.status) }}
+                    />
+                    <span>{leaf.label}</span>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <div className="text-[11px] font-mono text-slate-400 dark:text-slate-500">
+                0 topology hops configured in underlays
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* Bottom-left live API telemetry summary */}
+        {!is2DFallback && (
+          <div className="absolute left-3.5 bottom-2.5 text-[11px] font-mono text-slate-500 dark:text-slate-400 select-none pointer-events-none bg-white/75 dark:bg-[#081220]/75 backdrop-blur-xs px-2.5 py-1 rounded-md border border-slate-200/60 dark:border-[#14233a]/60">
+            Underlays: {underlayEntries.length} · Hops: {leafNodes.length}
           </div>
         )}
 

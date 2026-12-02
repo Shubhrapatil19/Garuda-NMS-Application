@@ -18,7 +18,7 @@ export const getApiBaseUrl = (): string => {
   return apiUrl.replace(/\/$/, "");
 };
 
-export const getAuthToken = (): string | null => {
+export const getAuthToken = (): string | null => {  
   if (typeof window === "undefined") return null;
   return sessionStorage.getItem("garuda_auth_token");
 };

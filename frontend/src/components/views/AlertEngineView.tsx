@@ -22,12 +22,16 @@ import { toast } from "sonner";
 import KpiCard, { KpiCardProps } from "@/components/KpiCard";
 import PageHeader from "@/components/PageHeader";
 import AlertRuleBuilderModal from "@/components/AlertRuleBuilderModal";
+import AlertActionConfirmModal, {
+  AlertActionType,
+} from "@/components/AlertActionConfirmModal";
 import {
   alertService,
   AlertEvent,
   ActiveAlertRule,
   AlertKpiMetrics,
 } from "@/services/alertService";
+import { sanitizeApiError } from "@/utils/errorHandler";
 
 export const getSeverityBadge = (severity: string): React.JSX.Element => {
   const sev = severity.toLowerCase();
@@ -99,8 +103,8 @@ export const getComponentTypeBadge = (type: string): React.JSX.Element => {
 
 interface AlertActionCellProps {
   alert: AlertEvent;
-  onAcknowledge: (id: string, eventId: string) => void;
-  onResolve: (id: string, eventId: string) => void;
+  onAcknowledge: (alert: AlertEvent) => void;
+  onResolve: (alert: AlertEvent) => void;
 }
 
 const AlertActionCell: React.FC<Readonly<AlertActionCellProps>> = ({
@@ -129,7 +133,7 @@ const AlertActionCell: React.FC<Readonly<AlertActionCellProps>> = ({
       {isOpen && (
         <button
           type="button"
-          onClick={() => onAcknowledge(alert.id, alert.eventId)}
+          onClick={() => onAcknowledge(alert)}
           className="h-7 px-3 inline-flex items-center justify-center text-xs font-semibold rounded-md border border-slate-200 dark:border-slate-700 bg-white hover:bg-slate-50 dark:bg-[#0c182a] dark:hover:bg-[#12233f] text-slate-700 dark:text-slate-200 shadow-2xs hover:shadow-xs transition-all cursor-pointer active:scale-95"
         >
           Ack
@@ -137,7 +141,7 @@ const AlertActionCell: React.FC<Readonly<AlertActionCellProps>> = ({
       )}
       <button
         type="button"
-        onClick={() => onResolve(alert.id, alert.eventId)}
+        onClick={() => onResolve(alert)}
         className="h-7 px-3 inline-flex items-center justify-center text-xs font-semibold rounded-md border border-emerald-500/30 dark:border-emerald-700/50 bg-emerald-50 hover:bg-emerald-100 dark:bg-emerald-950/40 dark:hover:bg-emerald-900/50 text-emerald-700 dark:text-emerald-300 shadow-2xs hover:shadow-xs transition-all cursor-pointer active:scale-95"
       >
         Resolve
@@ -168,6 +172,10 @@ export default function AlertEngineView() {
   const [filterTimeRange, setFilterTimeRange] = useState("All");
 
   const [isCreateRuleOpen, setIsCreateRuleOpen] = useState(false);
+  const [pendingAction, setPendingAction] = useState<{
+    alert: AlertEvent;
+    action: AlertActionType;
+  } | null>(null);
 
   const fetchKpi = useCallback(async () => {
     setIsLoadingKpi(true);
@@ -250,26 +258,58 @@ export default function AlertEngineView() {
     });
   };
 
-  const handleAcknowledge = (id: string, eventId: string) => {
-    setAlerts((prev) =>
-      prev.map((a) =>
-        a.id === id ? { ...a, lifecycleStatus: "ACKNOWLEDGED" } : a
-      )
-    );
-    toast.info("Alert Acknowledged", {
-      description: `Event ${eventId} has been assigned and status set to ACKNOWLEDGED.`,
-    });
+  const handleRequestAcknowledge = (alert: AlertEvent) => {
+    setPendingAction({ alert, action: "acknowledge" });
   };
 
-  const handleResolve = (id: string, eventId: string) => {
-    setAlerts((prev) =>
-      prev.map((a) =>
-        a.id === id ? { ...a, lifecycleStatus: "RESOLVED" } : a
-      )
-    );
-    toast.success("Event Resolved", {
-      description: `Event ${eventId} has been marked as RESOLVED.`,
-    });
+  const handleRequestResolve = (alert: AlertEvent) => {
+    setPendingAction({ alert, action: "resolve" });
+  };
+
+  const handleConfirmPendingAction = async () => {
+    if (!pendingAction) return;
+    const { alert, action } = pendingAction;
+
+    try {
+      if (action === "acknowledge") {
+        const res = await alertService.acknowledgeEvent(alert.id);
+        setAlerts((prev) =>
+          prev.map((a) =>
+            a.id === alert.id ? { ...a, lifecycleStatus: "ACKNOWLEDGED" } : a
+          )
+        );
+        toast.success("Alert Acknowledged", {
+          description:
+            res?.message ||
+            `Event ${alert.eventId} has been assigned and status set to ACKNOWLEDGED.`,
+        });
+      } else {
+        const res = await alertService.resolveEvent(alert.id);
+        setAlerts((prev) =>
+          prev.map((a) =>
+            a.id === alert.id ? { ...a, lifecycleStatus: "RESOLVED" } : a
+          )
+        );
+        toast.success("Event Resolved", {
+          description:
+            res?.message || `Event ${alert.eventId} has been marked as RESOLVED.`,
+        });
+      }
+
+      // Sync table and KPI metrics with backend state
+      await Promise.allSettled([fetchAlerts(), fetchKpi()]);
+    } catch (err: unknown) {
+      const fallback =
+        action === "acknowledge"
+          ? "Failed to acknowledge alert event."
+          : "Failed to resolve alert event.";
+      const message = sanitizeApiError(err, fallback);
+      toast.error(
+        action === "acknowledge" ? "Acknowledge Failed" : "Resolve Failed",
+        { description: message }
+      );
+      throw err;
+    }
   };
 
   const activeAlertsCount = kpiMetrics?.activeAlerts ?? 0;
@@ -783,8 +823,8 @@ export default function AlertEngineView() {
                     <td className="py-3 px-3 sm:px-4 text-right whitespace-nowrap">
                       <AlertActionCell
                         alert={alert}
-                        onAcknowledge={handleAcknowledge}
-                        onResolve={handleResolve}
+                        onAcknowledge={handleRequestAcknowledge}
+                        onResolve={handleRequestResolve}
                       />
                     </td>
                   </tr>
@@ -979,6 +1019,15 @@ export default function AlertEngineView() {
           await Promise.allSettled([fetchRules(), fetchAlerts()]);
           setActiveTab("rules");
         }}
+      />
+
+      {/* ─── Ack / Resolve Confirmation Modal ─── */}
+      <AlertActionConfirmModal
+        isOpen={Boolean(pendingAction)}
+        action={pendingAction?.action ?? null}
+        alert={pendingAction?.alert ?? null}
+        onClose={() => setPendingAction(null)}
+        onConfirm={handleConfirmPendingAction}
       />
     </div>
   );

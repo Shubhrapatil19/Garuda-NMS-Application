@@ -214,7 +214,7 @@ function getStoredOrganizationName(): string | undefined {
   if (typeof window === "undefined") return undefined;
 
   try {
-    const rawUser = localStorage.getItem("garuda_auth_user");
+    const rawUser = sessionStorage.getItem("garuda_auth_user");
     if (rawUser) {
       const parsed = JSON.parse(rawUser) as { organization?: string; organizationId?: string };
       if (parsed?.organization) return parsed.organization;
@@ -224,7 +224,7 @@ function getStoredOrganizationName(): string | undefined {
   }
 
   try {
-    const token = localStorage.getItem("garuda_auth_token");
+    const token = sessionStorage.getItem("garuda_auth_token");
     if (token && token.includes(".")) {
       const parts = token.split(".");
       if (parts.length >= 2) {
@@ -247,7 +247,7 @@ async function resolveOrganizationId(explicitOrgId?: string): Promise<string> {
 
   if (typeof window !== "undefined") {
     try {
-      const rawUser = localStorage.getItem("garuda_auth_user");
+      const rawUser = sessionStorage.getItem("garuda_auth_user");
       if (rawUser) {
         const parsed = JSON.parse(rawUser) as { organizationId?: string };
         if (

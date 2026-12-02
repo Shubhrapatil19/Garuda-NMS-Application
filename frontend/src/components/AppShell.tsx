@@ -1,10 +1,11 @@
 "use client";
 
-import React, { useState, useEffect } from "react";
+import React, { useState, useEffect, useCallback } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { authService } from "@/services/authService";
 import { useAuth } from "@/hooks/useAuth";
 import { dashboardService } from "@/services/dashboardService";
+import { alertService } from "@/services/alertService";
 import Sidebar from "@/components/Sidebar";
 import Header from "@/components/Header";
 import LogoutConfirmModal from "@/components/LogoutConfirmModal";
@@ -16,6 +17,7 @@ interface AppShellProps {
 }
 
 const AUTH_PATHS = ["/login", "/signup", "/reset-password", "/forgot-password", "/"];
+const SEEN_ALERTS_STORAGE_KEY = "garuda_seen_alert_ids";
 
 const VALID_APP_PREFIXES = [
   "/dashboard",
@@ -48,6 +50,16 @@ export default function AppShell({ children }: AppShellProps) {
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState("Just now");
   const [isLogoutModalOpen, setIsLogoutModalOpen] = useState(false);
+  const [activeAlertIds, setActiveAlertIds] = useState<string[]>([]);
+  const [seenAlertIds, setSeenAlertIds] = useState<string[]>(() => {
+    if (typeof window === "undefined") return [];
+    try {
+      const raw = sessionStorage.getItem(SEEN_ALERTS_STORAGE_KEY);
+      return raw ? (JSON.parse(raw) as string[]) : [];
+    } catch {
+      return [];
+    }
+  });
 
   // Canonical URL cleanup: replace spaces with hyphens cleanly
   useEffect(() => {
@@ -67,33 +79,80 @@ export default function AppShell({ children }: AppShellProps) {
     pathname.startsWith("/signup");
 
   const isAppRoute = isValidAppRoute(pathname);
+  const isOnAlertEngine = Boolean(pathname?.startsWith("/alert-engine"));
 
-  // Persist last visited protected route for refresh restoration within active session
+  const markAlertIdsAsSeen = useCallback((ids: string[]) => {
+    if (ids.length === 0) return;
+    setSeenAlertIds((prev) => {
+      const merged = Array.from(new Set([...prev, ...ids]));
+      if (merged.length === prev.length) return prev;
+      try {
+        sessionStorage.setItem(SEEN_ALERTS_STORAGE_KEY, JSON.stringify(merged));
+      } catch {
+        // Ignore storage write errors
+      }
+      return merged;
+    });
+  }, []);
+
+  const refreshAlertCounts = useCallback(async () => {
+    if (!user || !isAppRoute || isAuthPage) return;
+    try {
+      const list = await alertService.getAlerts();
+      const unresolvedIds = list
+        .filter((a) => a.lifecycleStatus.toUpperCase() !== "RESOLVED")
+        .map((a) => a.id || a.eventId)
+        .filter(Boolean);
+      setActiveAlertIds(unresolvedIds);
+      if (pathname?.startsWith("/alert-engine")) {
+        markAlertIdsAsSeen(unresolvedIds);
+      }
+    } catch {
+      // Keep zero/existing count cleanly on fetch failure
+    }
+  }, [user, isAppRoute, isAuthPage, pathname, markAlertIdsAsSeen]);
+
+  // Fetch unseen alert count when authenticated and mark seen whenever user visits Alert Engine
+  useEffect(() => {
+    if (!user || !isAppRoute || isAuthPage) return;
+    const timer = setTimeout(() => {
+      void refreshAlertCounts();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [user, isAppRoute, isAuthPage, refreshAlertCounts]);
+
+  useEffect(() => {
+    if (!isOnAlertEngine || activeAlertIds.length === 0) return;
+    const timer = setTimeout(() => {
+      markAlertIdsAsSeen(activeAlertIds);
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [isOnAlertEngine, activeAlertIds, markAlertIdsAsSeen]);
+
+  const unseenAlertCount = isOnAlertEngine
+    ? 0
+    : activeAlertIds.filter((id) => !seenAlertIds.includes(id)).length;
+
+  // Persist last visited protected route per tab for refresh restoration
   useEffect(() => {
     if (pathname && isAppRoute && !isAuthPage && pathname !== "/") {
       try {
         sessionStorage.setItem("garuda_last_route", pathname);
         localStorage.removeItem("garuda_last_route");
-        document.cookie = `garuda_last_route=${encodeURIComponent(pathname)}; path=/; SameSite=Lax`;
       } catch {
-        // Ignore storage or cookie write errors
+        // Ignore storage write errors
       }
     }
   }, [pathname, isAppRoute, isAuthPage]);
 
-  // Keep session auth cookie synchronized whenever user is present
+  // Redirect unauthenticated users away from valid protected routes only after hydration confirms no session in this tab
   useEffect(() => {
-    if (user && typeof document !== "undefined" && !document.cookie.includes("garuda_auth_token=")) {
-      const token = user.token || sessionStorage.getItem("garuda_auth_token") || `mock-token-${user.id}`;
-      document.cookie = `garuda_auth_token=${encodeURIComponent(token)}; path=/; SameSite=Lax`;
-    }
-  }, [user]);
-
-  // Redirect unauthenticated users away from valid protected routes immediately
-  useEffect(() => {
-    if (!loading && !user && isAppRoute && !isAuthPage) {
-      const returnUrl = encodeURIComponent(pathname);
-      router.replace(`/login?callbackUrl=${returnUrl}`);
+    if (!loading && isAppRoute && !isAuthPage) {
+      const activeSession = user || authService.getCurrentUser();
+      if (!activeSession) {
+        const returnUrl = encodeURIComponent(pathname);
+        router.replace(`/login?callbackUrl=${returnUrl}`);
+      }
     }
   }, [loading, user, isAppRoute, isAuthPage, pathname, router]);
 
@@ -150,6 +209,9 @@ export default function AppShell({ children }: AppShellProps) {
   // Handle Tab Selection in Sidebar (Navigates to the page)
   const handleSelectTab = (tabId: string) => {
     const target = tabId.toLowerCase().trim();
+    if (target === "alert-engine") {
+      markAlertIdsAsSeen(activeAlertIds);
+    }
     if (target === "dashboard") {
       router.push("/dashboard");
     } else if (target === "performance-view") {
@@ -163,8 +225,13 @@ export default function AppShell({ children }: AppShellProps) {
   const handleSync = async () => {
     setIsSyncing(true);
     try {
-      const res = await dashboardService.syncNow();
-      setLastSyncTime(res.timestamp || "Just now");
+      const [res] = await Promise.allSettled([
+        dashboardService.syncNow(),
+        refreshAlertCounts(),
+      ]);
+      if (res.status === "fulfilled") {
+        setLastSyncTime(res.value.timestamp || "Just now");
+      }
       toast.success("Synchronized", { description: "Network telemetry refreshed." });
     } catch {
       setLastSyncTime("Just now");
@@ -197,6 +264,7 @@ export default function AppShell({ children }: AppShellProps) {
         onCloseMobile={() => setMobileSidebarOpen(false)}
         user={user}
         onLogout={() => setIsLogoutModalOpen(true)}
+        alertBadgeCount={unseenAlertCount}
       />
 
       {/* ─── MAIN VIEWPORT WITH SINGLE PERSISTENT HEADER ─── */}
@@ -209,6 +277,7 @@ export default function AppShell({ children }: AppShellProps) {
           onSync={handleSync}
           isSyncing={isSyncing}
           lastSyncTime={lastSyncTime}
+          notificationCount={unseenAlertCount}
           user={user}
           onLogout={() => setIsLogoutModalOpen(true)}
           onToggleMobileSidebar={() => setMobileSidebarOpen((prev) => !prev)}

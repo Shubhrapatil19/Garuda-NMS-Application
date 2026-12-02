@@ -151,8 +151,35 @@ const validateLoginForm = (
   return "";
 };
 
+function resolvePostLoginTarget(): string {
+  if (typeof window === "undefined") return "/dashboard";
+  const params = new URLSearchParams(window.location.search);
+  const callback = params.get("callbackUrl");
+  const last = sessionStorage.getItem("garuda_last_route");
+
+  if (callback && !callback.startsWith("/login") && !callback.startsWith("/signup")) {
+    return callback;
+  }
+  if (last && !last.startsWith("/login") && !last.startsWith("/signup") && last !== "/") {
+    return last;
+  }
+  return "/dashboard";
+}
+
 export default function LoginPage() {
   const router = useRouter();
+
+  // If THIS specific tab already has an active session, restore its target route (leaving other tabs isolated)
+  useEffect(() => {
+    try {
+      const existingUser = sessionStorage.getItem("garuda_auth_user");
+      if (existingUser) {
+        router.replace(resolvePostLoginTarget());
+      }
+    } catch {
+      // Ignore storage read errors
+    }
+  }, [router]);
   const [authMethod, setAuthMethod] = useState<"password" | "otp">("password");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
@@ -253,15 +280,7 @@ export default function LoginPage() {
         rememberMe,
       });
 
-      const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
-      const callback = params?.get("callbackUrl");
-      const last = typeof window !== "undefined" ? sessionStorage.getItem("garuda_last_route") : null;
-      const target =
-        callback && !callback.startsWith("/login") && !callback.startsWith("/signup")
-          ? callback
-          : last && !last.startsWith("/login") && !last.startsWith("/signup") && last !== "/"
-          ? last
-          : "/dashboard";
+      const target = resolvePostLoginTarget();
 
       toast.success("Login Confirmed", {
         description: `Welcome back, ${session.name || session.username}! Redirecting...`,
@@ -305,15 +324,7 @@ export default function LoginPage() {
         fullName: account.name,
       });
 
-      const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
-      const callback = params?.get("callbackUrl");
-      const last = typeof window !== "undefined" ? sessionStorage.getItem("garuda_last_route") : null;
-      const target =
-        callback && !callback.startsWith("/login") && !callback.startsWith("/signup")
-          ? callback
-          : last && !last.startsWith("/login") && !last.startsWith("/signup") && last !== "/"
-          ? last
-          : "/dashboard";
+      const target = resolvePostLoginTarget();
 
       setIsOAuthModalOpen(false);
       toast.success("Single Sign-On Verified", {

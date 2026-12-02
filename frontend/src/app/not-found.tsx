@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { ArrowLeft, Home, ShieldAlert, BookOpen } from "lucide-react";
+import { ArrowLeft, Home, ShieldAlert } from "lucide-react";
 import GarudaLogo from "@/components/GarudaLogo";
 
 export default function NotFound() {

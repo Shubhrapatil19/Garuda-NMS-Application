@@ -195,6 +195,13 @@ function extractAlertsList(res: unknown): AlertEvent[] {
   return [];
 }
 
+export interface AlertActionResponse {
+  success?: boolean;
+  message?: string;
+  data?: unknown;
+  timestamp?: string;
+}
+
 export const alertService = {
   /**
    * Create and activate a new alert escalation rule
@@ -205,6 +212,40 @@ export const alertService = {
       method: "POST",
       body: JSON.stringify(payload),
     });
+  },
+
+  /**
+   * Acknowledge an alert event
+   * PATCH /api/v1/alerts/{id}/acknowledge
+   */
+  async acknowledgeEvent(id: string): Promise<AlertActionResponse> {
+    const res = await apiRequest<AlertActionResponse>(
+      `/api/v1/alerts/${encodeURIComponent(id)}/acknowledge`,
+      {
+        method: "PATCH",
+      }
+    );
+    if (res?.success === false) {
+      throw new Error(res.message || "Failed to acknowledge alert event.");
+    }
+    return res;
+  },
+
+  /**
+   * Resolve an alert event
+   * PATCH /api/v1/alerts/{id}/resolve
+   */
+  async resolveEvent(id: string): Promise<AlertActionResponse> {
+    const res = await apiRequest<AlertActionResponse>(
+      `/api/v1/alerts/${encodeURIComponent(id)}/resolve`,
+      {
+        method: "PATCH",
+      }
+    );
+    if (res?.success === false) {
+      throw new Error(res.message || "Failed to resolve alert event.");
+    }
+    return res;
   },
 
   /**

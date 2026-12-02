@@ -65,7 +65,7 @@ export const Header: React.FC<HeaderProps> = ({
   onSync,
   isSyncing = false,
   lastSyncTime,
-  notificationCount = 1,
+  notificationCount = 0,
   onNotificationClick,
   user = dbData.users[0],
   onLogout,
