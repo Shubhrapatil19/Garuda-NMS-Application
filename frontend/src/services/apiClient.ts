@@ -20,7 +20,7 @@ export const getApiBaseUrl = (): string => {
 
 export const getAuthToken = (): string | null => {
   if (typeof window === "undefined") return null;
-  return localStorage.getItem("garuda_auth_token");
+  return sessionStorage.getItem("garuda_auth_token");
 };
 
 export async function apiRequest<T>(

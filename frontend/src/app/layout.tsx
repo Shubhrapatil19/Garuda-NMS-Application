@@ -38,18 +38,34 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
                   document.documentElement.classList.remove('dark');
                 }
 
-                // Synchronize auth cookie from localStorage so SSR and Next.js middleware recognize active session
-                const token = localStorage.getItem('garuda_auth_token');
-                const userStr = localStorage.getItem('garuda_auth_user');
-                if ((token || userStr) && !document.cookie.includes('garuda_auth_token=')) {
-                  const val = token || 'authenticated-session';
-                  document.cookie = 'garuda_auth_token=' + encodeURIComponent(val) + '; path=/; max-age=604800; SameSite=Lax';
+                // Remove legacy 7-day persistent auth keys from localStorage so sessions never outlive the browser session
+                localStorage.removeItem('garuda_auth_token');
+                localStorage.removeItem('garuda_auth_user');
+                localStorage.removeItem('garuda_last_route');
+
+                // Synchronize session-only auth cookie from sessionStorage so refresh stays authenticated
+                const token = sessionStorage.getItem('garuda_auth_token');
+                const userStr = sessionStorage.getItem('garuda_auth_user');
+                if (token || userStr) {
+                  if (!document.cookie.includes('garuda_auth_token=')) {
+                    const val = token || 'authenticated-session';
+                    document.cookie = 'garuda_auth_token=' + encodeURIComponent(val) + '; path=/; SameSite=Lax';
+                  }
+                } else {
+                  document.cookie = 'garuda_auth_token=; path=/; max-age=0; SameSite=Lax';
                 }
 
-                // Synchronize last visited route cookie so refresh and root landing persist current page
-                const lastRoute = localStorage.getItem('garuda_last_route');
-                if (lastRoute && !document.cookie.includes('garuda_last_route=')) {
-                  document.cookie = 'garuda_last_route=' + encodeURIComponent(lastRoute) + '; path=/; max-age=604800; SameSite=Lax';
+                // Synchronize last visited route cookie within active session only
+                const lastRoute = sessionStorage.getItem('garuda_last_route');
+                const validRoutes = ['/dashboard', '/alert-engine', '/device-onboarding', '/sites-insights', '/performance-view', '/summary-view', '/settings', '/users', '/audit-logs'];
+                const isValid = (token || userStr) && lastRoute && validRoutes.some(function(r) { return lastRoute === r || lastRoute.indexOf(r + '/') === 0; });
+                if (isValid) {
+                  if (!document.cookie.includes('garuda_last_route=')) {
+                    document.cookie = 'garuda_last_route=' + encodeURIComponent(lastRoute) + '; path=/; SameSite=Lax';
+                  }
+                } else {
+                  sessionStorage.removeItem('garuda_last_route');
+                  document.cookie = 'garuda_last_route=; path=/; max-age=0; SameSite=Lax';
                 }
               } catch (_) {}
             `,

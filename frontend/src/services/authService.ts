@@ -112,6 +112,57 @@ export interface ResetPasswordPayload {
 
 const STORAGE_KEY = "garuda_auth_user";
 
+/** Persist session and token for the current browser session only (no multi-day cookie/localStorage). */
+function persistBrowserSession(session: UserSession, token?: string): void {
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.setItem(STORAGE_KEY, JSON.stringify(session));
+    if (token) {
+      sessionStorage.setItem("garuda_auth_token", token);
+    } else {
+      sessionStorage.removeItem("garuda_auth_token");
+    }
+    // Remove any legacy 7-day persisted auth entries
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem("garuda_auth_token");
+  } catch {
+    // Ignore storage quota/access errors
+  }
+
+  if (typeof document !== "undefined") {
+    const cookieToken = token || `mock-token-${session.id}`;
+    document.cookie = `garuda_auth_token=${encodeURIComponent(cookieToken)}; path=/; SameSite=Lax`;
+  }
+
+  window.dispatchEvent(
+    new CustomEvent("garuda-auth-change", { detail: session })
+  );
+}
+
+/** Clear all session and legacy persisted auth state. */
+function clearBrowserSession(): void {
+  if (typeof window === "undefined") return;
+  try {
+    sessionStorage.removeItem(STORAGE_KEY);
+    sessionStorage.removeItem("garuda_auth_token");
+    sessionStorage.removeItem("garuda_last_route");
+    localStorage.removeItem(STORAGE_KEY);
+    localStorage.removeItem("garuda_auth_token");
+    localStorage.removeItem("garuda_last_route");
+  } catch {
+    // Ignore storage access errors
+  }
+
+  if (typeof document !== "undefined") {
+    document.cookie = "garuda_auth_token=; path=/; max-age=0; SameSite=Lax";
+    document.cookie = "garuda_last_route=; path=/; max-age=0; SameSite=Lax";
+  }
+
+  window.dispatchEvent(
+    new CustomEvent("garuda-auth-change", { detail: null })
+  );
+}
+
 interface ApiResponseSessionData {
   token?: string;
   data?: {
@@ -171,19 +222,7 @@ function parseAndStoreSession(
     token,
   };
 
-  if (typeof window !== "undefined") {
-    localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
-    if (token) {
-      localStorage.setItem("garuda_auth_token", token);
-    }
-    if (typeof document !== "undefined") {
-      const cookieToken = token || `mock-token-${session.id}`;
-      document.cookie = `garuda_auth_token=${cookieToken}; path=/; max-age=604800; SameSite=Lax`;
-    }
-    window.dispatchEvent(
-      new CustomEvent("garuda-auth-change", { detail: session })
-    );
-  }
+  persistBrowserSession(session, token);
 
   return session;
 }
@@ -196,7 +235,7 @@ async function loginWithPassword(credentials: LoginCredentials): Promise<UserSes
     organizationId: credentials.organizationId,
     usernameOrEmail: targetUsername,
     password: credentials.password,
-    rememberMe: credentials.rememberMe ?? true,
+    rememberMe: credentials.rememberMe ?? false,
   };
 
   try {
@@ -334,15 +373,7 @@ export const authService = {
       status: targetRecord.status,
     };
 
-    if (typeof window !== "undefined") {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
-      if (typeof document !== "undefined") {
-        document.cookie = `garuda_auth_token=mock-token-${session.id}; path=/; max-age=604800; SameSite=Lax`;
-      }
-      window.dispatchEvent(
-        new CustomEvent("garuda-auth-change", { detail: session })
-      );
-    }
+    persistBrowserSession(session);
 
     return session;
   },
@@ -445,19 +476,7 @@ export const authService = {
         token,
       };
 
-      if (typeof window !== "undefined") {
-        localStorage.setItem(STORAGE_KEY, JSON.stringify(session));
-        if (token) {
-          localStorage.setItem("garuda_auth_token", token);
-        }
-        if (typeof document !== "undefined") {
-          const cookieToken = token || `mock-token-${session.id}`;
-          document.cookie = `garuda_auth_token=${cookieToken}; path=/; max-age=604800; SameSite=Lax`;
-        }
-        window.dispatchEvent(
-          new CustomEvent("garuda-auth-change", { detail: session })
-        );
-      }
+      persistBrowserSession(session, token);
 
       return session;
     } catch (err: unknown) {
@@ -611,11 +630,11 @@ export const authService = {
     }
   },
 
-  // Get currently logged-in user from localStorage
+  // Get currently logged-in user from sessionStorage
   getCurrentUser(): UserSession | null {
     if (typeof window === "undefined") return null;
     try {
-      const stored = localStorage.getItem(STORAGE_KEY);
+      const stored = sessionStorage.getItem(STORAGE_KEY);
       if (stored === cachedRawUserStr) {
         return cachedUserSession;
       }
@@ -631,18 +650,9 @@ export const authService = {
 
   // Terminate user session locally (no backend logout API call)
   logout(): Promise<void> {
-    if (typeof window !== "undefined") {
-      localStorage.removeItem(STORAGE_KEY);
-      localStorage.removeItem("garuda_auth_token");
-      cachedRawUserStr = null;
-      cachedUserSession = null;
-      if (typeof document !== "undefined") {
-        document.cookie = "garuda_auth_token=; path=/; max-age=0; SameSite=Lax";
-      }
-      window.dispatchEvent(
-        new CustomEvent("garuda-auth-change", { detail: null })
-      );
-    }
+    cachedRawUserStr = null;
+    cachedUserSession = null;
+    clearBrowserSession();
     return Promise.resolve();
   },
 

@@ -155,7 +155,7 @@ export default function LoginPage() {
   const router = useRouter();
   const [authMethod, setAuthMethod] = useState<"password" | "otp">("password");
   const [showPassword, setShowPassword] = useState(false);
-  const [rememberMe, setRememberMe] = useState(true);
+  const [rememberMe, setRememberMe] = useState(false);
   const [username, setUsername] = useState(() => {
     if (typeof window !== "undefined") {
       const params = new URLSearchParams(window.location.search);
@@ -255,7 +255,7 @@ export default function LoginPage() {
 
       const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
       const callback = params?.get("callbackUrl");
-      const last = typeof window !== "undefined" ? localStorage.getItem("garuda_last_route") : null;
+      const last = typeof window !== "undefined" ? sessionStorage.getItem("garuda_last_route") : null;
       const target =
         callback && !callback.startsWith("/login") && !callback.startsWith("/signup")
           ? callback
@@ -307,7 +307,7 @@ export default function LoginPage() {
 
       const params = typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
       const callback = params?.get("callbackUrl");
-      const last = typeof window !== "undefined" ? localStorage.getItem("garuda_last_route") : null;
+      const last = typeof window !== "undefined" ? sessionStorage.getItem("garuda_last_route") : null;
       const target =
         callback && !callback.startsWith("/login") && !callback.startsWith("/signup")
           ? callback

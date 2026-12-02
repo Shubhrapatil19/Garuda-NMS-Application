@@ -17,6 +17,26 @@ interface AppShellProps {
 
 const AUTH_PATHS = ["/login", "/signup", "/reset-password", "/forgot-password", "/"];
 
+const VALID_APP_PREFIXES = [
+  "/dashboard",
+  "/alert-engine",
+  "/device-onboarding",
+  "/sites-insights",
+  "/performance-view",
+  "/summary-view",
+  "/settings",
+  "/users",
+  "/audit-logs",
+];
+
+function isValidAppRoute(path: string | null): boolean {
+  if (!path) return false;
+  const cleanPath = path.split("?")[0].split("#")[0];
+  return VALID_APP_PREFIXES.some(
+    (prefix) => cleanPath === prefix || cleanPath.startsWith(`${prefix}/`)
+  );
+}
+
 export default function AppShell({ children }: AppShellProps) {
   const router = useRouter();
   const pathname = usePathname();
@@ -46,35 +66,39 @@ export default function AppShell({ children }: AppShellProps) {
     pathname.startsWith("/login") ||
     pathname.startsWith("/signup");
 
-  // Persist last visited protected route for refresh restoration
+  const isAppRoute = isValidAppRoute(pathname);
+
+  // Persist last visited protected route for refresh restoration within active session
   useEffect(() => {
-    if (pathname && !isAuthPage && pathname !== "/") {
+    if (pathname && isAppRoute && !isAuthPage && pathname !== "/") {
       try {
-        localStorage.setItem("garuda_last_route", pathname);
-        document.cookie = `garuda_last_route=${encodeURIComponent(pathname)}; path=/; max-age=604800; SameSite=Lax`;
+        sessionStorage.setItem("garuda_last_route", pathname);
+        localStorage.removeItem("garuda_last_route");
+        document.cookie = `garuda_last_route=${encodeURIComponent(pathname)}; path=/; SameSite=Lax`;
       } catch {
         // Ignore storage or cookie write errors
       }
     }
-  }, [pathname, isAuthPage]);
+  }, [pathname, isAppRoute, isAuthPage]);
 
-  // Keep auth cookie synchronized whenever user is present
+  // Keep session auth cookie synchronized whenever user is present
   useEffect(() => {
     if (user && typeof document !== "undefined" && !document.cookie.includes("garuda_auth_token=")) {
-      const token = user.token || localStorage.getItem("garuda_auth_token") || `mock-token-${user.id}`;
-      document.cookie = `garuda_auth_token=${encodeURIComponent(token)}; path=/; max-age=604800; SameSite=Lax`;
+      const token = user.token || sessionStorage.getItem("garuda_auth_token") || `mock-token-${user.id}`;
+      document.cookie = `garuda_auth_token=${encodeURIComponent(token)}; path=/; SameSite=Lax`;
     }
   }, [user]);
 
-  // Redirect unauthenticated users away from protected routes immediately while keeping return target
+  // Redirect unauthenticated users away from valid protected routes immediately
   useEffect(() => {
-    if (!loading && !user && !isAuthPage) {
+    if (!loading && !user && isAppRoute && !isAuthPage) {
       const returnUrl = encodeURIComponent(pathname);
       router.replace(`/login?callbackUrl=${returnUrl}`);
     }
-  }, [loading, user, isAuthPage, pathname, router]);
+  }, [loading, user, isAppRoute, isAuthPage, pathname, router]);
 
-  if (isAuthPage) {
+  // Public auth pages or 404/unknown routes render directly without dashboard frame
+  if (isAuthPage || !isAppRoute) {
     return <>{children}</>;
   }
 
