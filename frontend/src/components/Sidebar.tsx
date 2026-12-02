@@ -32,7 +32,7 @@ export const networkEngineerNavigationItems: NavigationItem[] = [
   { id: "sites-insights", label: "Sites insights", icon: Network },
   { id: "performance-view", label: "Performance view", icon: Activity },
   { id: "summary-view", label: "Summary view", icon: Layers },
-  { id: "alert-engine", label: "Alert engine", icon: BellRing, badge: "23" },
+  { id: "alert-engine", label: "Alert engine", icon: BellRing },
   { id: "device-onboarding", label: "Device onboarding", icon: Server },
   { id: "settings", label: "Settings", icon: Settings },
 ];
@@ -42,7 +42,7 @@ export const adminNavigationItems: NavigationItem[] = [
   { id: "dashboard", label: "Admin Console", icon: LayoutDashboard },
   { id: "users", label: "User Management", icon: Users },
   { id: "device-onboarding", label: "Device Inventory", icon: Server },
-  { id: "alert-engine", label: "Alert Engine", icon: BellRing, badge: "23" },
+  { id: "alert-engine", label: "Alert Engine", icon: BellRing },
   { id: "audit-logs", label: "Audit Logs", icon: ShieldCheck },
   { id: "settings", label: "System Settings", icon: Settings },
 ];
@@ -67,6 +67,7 @@ export interface SidebarProps {
   className?: string;
   mobileOpen?: boolean;
   onCloseMobile?: () => void;
+  alertBadgeCount?: number;
 }
 
 export const Sidebar: React.FC<Readonly<SidebarProps>> = ({
@@ -80,6 +81,7 @@ export const Sidebar: React.FC<Readonly<SidebarProps>> = ({
   className = "",
   mobileOpen = false,
   onCloseMobile,
+  alertBadgeCount = 0,
 }) => {
   const isAdmin = (user?.role || "").toLowerCase().includes("admin");
   const navItems = items || (isAdmin ? adminNavigationItems : networkEngineerNavigationItems);
@@ -306,6 +308,14 @@ export const Sidebar: React.FC<Readonly<SidebarProps>> = ({
           {navItems.map((item, index) => {
             const Icon = item.icon;
             const isActive = isItemActive(item);
+            const resolvedBadge =
+              item.id === "alert-engine"
+                ? alertBadgeCount > 0
+                  ? alertBadgeCount > 99
+                    ? "99+"
+                    : String(alertBadgeCount)
+                  : null
+                : item.badge;
 
             return (
               <button
@@ -358,14 +368,14 @@ export const Sidebar: React.FC<Readonly<SidebarProps>> = ({
                 </div>
 
                 {/* Badge: Full pill in expanded, tiny indicator dot in collapsed */}
-                {item.badge && (
+                {resolvedBadge && (
                   collapsed ? (
                     <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-[#081426]" />
                   ) : (
                     <span
                       className="px-2 py-0.5 rounded-full text-[12px] font-semibold bg-rose-500/15 text-rose-600 border border-rose-200 dark:bg-rose-500/20 dark:text-rose-400 dark:border-rose-500/35 shadow-xs shrink-0 ml-auto transition-all duration-300"
                     >
-                      {item.badge}
+                      {resolvedBadge}
                     </span>
                   )
                 )}

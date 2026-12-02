@@ -45,11 +45,29 @@ function getAuthServerSnapshot(): UserSession | null {
   return null;
 }
 
+function subscribeHydration() {
+  return () => {};
+}
+
+function getHydratedClientSnapshot(): boolean {
+  return true;
+}
+
+function getHydratedServerSnapshot(): boolean {
+  return false;
+}
+
 export function useAuth() {
   const user = useSyncExternalStore(
     subscribeAuth,
     getAuthSnapshot,
     getAuthServerSnapshot
+  );
+
+  const isHydrated = useSyncExternalStore(
+    subscribeHydration,
+    getHydratedClientSnapshot,
+    getHydratedServerSnapshot
   );
 
   const permissions = authService.getPermissions(user);
@@ -61,7 +79,7 @@ export function useAuth() {
   return {
     user,
     isAuthenticated: Boolean(user),
-    loading: false,
+    loading: !isHydrated,
     permissions,
     isAdmin: permissions.isAdmin,
     switchRole,

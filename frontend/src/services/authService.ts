@@ -112,7 +112,7 @@ export interface ResetPasswordPayload {
 
 const STORAGE_KEY = "garuda_auth_user";
 
-/** Persist session and token for the current browser session only (no multi-day cookie/localStorage). */
+/** Persist session and token strictly per browser tab via sessionStorage (no cross-tab cookie sharing). */
 function persistBrowserSession(session: UserSession, token?: string): void {
   if (typeof window === "undefined") return;
   try {
@@ -122,7 +122,7 @@ function persistBrowserSession(session: UserSession, token?: string): void {
     } else {
       sessionStorage.removeItem("garuda_auth_token");
     }
-    // Remove any legacy 7-day persisted auth entries
+    // Remove any legacy persistent auth entries & shared cookies
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem("garuda_auth_token");
   } catch {
@@ -130,8 +130,8 @@ function persistBrowserSession(session: UserSession, token?: string): void {
   }
 
   if (typeof document !== "undefined") {
-    const cookieToken = token || `mock-token-${session.id}`;
-    document.cookie = `garuda_auth_token=${encodeURIComponent(cookieToken)}; path=/; SameSite=Lax`;
+    document.cookie = "garuda_auth_token=; path=/; max-age=0; SameSite=Lax";
+    document.cookie = "garuda_last_route=; path=/; max-age=0; SameSite=Lax";
   }
 
   window.dispatchEvent(
@@ -146,6 +146,7 @@ function clearBrowserSession(): void {
     sessionStorage.removeItem(STORAGE_KEY);
     sessionStorage.removeItem("garuda_auth_token");
     sessionStorage.removeItem("garuda_last_route");
+    sessionStorage.removeItem("garuda_seen_alert_ids");
     localStorage.removeItem(STORAGE_KEY);
     localStorage.removeItem("garuda_auth_token");
     localStorage.removeItem("garuda_last_route");

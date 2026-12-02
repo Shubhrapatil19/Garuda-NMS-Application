@@ -1,4 +1,14 @@
+export interface SiteTopologyHop {
+  id?: string;
+  nodeName: string;
+  ipAddress: string;
+  rttMs?: number;
+  status: string;
+  hopOrder: number;
+}
+
 export interface SiteCircuit {
+  id?: string;
   name: string;
   type: string;
   dotColor: "blue" | "purple" | "emerald" | "amber";
@@ -7,6 +17,10 @@ export interface SiteCircuit {
   interface: string;
   configuredCIR: string;
   connectedNodes: string;
+  latencyMs?: number;
+  jitterMs?: number;
+  lossPercent?: number;
+  nodes?: SiteTopologyHop[];
 }
 
 export interface CarrierSite {
