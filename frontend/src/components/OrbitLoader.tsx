@@ -22,15 +22,15 @@ export const OrbitLoader: React.FC<Readonly<OrbitLoaderProps>> = ({
   if (compact) {
     return (
       <div
-        className={`inline-flex items-center space-x-2.5 py-1 px-3 bg-white/80 rounded-full border border-blue-100 shadow-sm backdrop-blur-sm animate-fade-in ${className}`}
+        className={`inline-flex items-center space-x-2.5 py-1 px-3 bg-white/80 dark:bg-[#081220]/90 rounded-full border border-blue-100 dark:border-[#14233a] shadow-sm backdrop-blur-sm animate-fade-in ${className}`}
         role="status"
         aria-label="Loading"
       >
         <div className="relative w-4 h-4 flex items-center justify-center shrink-0">
-          <div className="absolute inset-0 rounded-full border-2 border-blue-200 border-t-blue-600 animate-spin" />
-          <div className="w-1.5 h-1.5 rounded-full bg-blue-600 animate-network-pulse" />
+          <div className="absolute inset-0 rounded-full border-2 border-blue-200 dark:border-blue-900 border-t-blue-600 dark:border-t-blue-400 animate-spin" />
+          <div className="w-1.5 h-1.5 rounded-full bg-blue-600 dark:bg-blue-400 animate-network-pulse" />
         </div>
-        <span className="text-xs font-medium text-slate-600 tracking-wide select-none">
+        <span className="text-xs font-medium text-slate-600 dark:text-slate-300 tracking-wide select-none">
           {text}
         </span>
       </div>
@@ -43,33 +43,33 @@ export const OrbitLoader: React.FC<Readonly<OrbitLoaderProps>> = ({
       role="status"
       aria-label="Loading"
     >
-      <div className="relative w-20 h-20 flex items-center justify-center select-none">
+      <div className="relative w-28 h-28 flex items-center justify-center select-none">
         {/* Outer Orbit Ring */}
         <div className="absolute inset-0 rounded-full border border-dashed border-blue-300 animate-orbit opacity-75" />
 
         {/* Orbiting Satellite Node 1 */}
         <div className="absolute inset-0 animate-orbit">
-          <div className="absolute w-2.5 h-2.5 rounded-full bg-blue-600 shadow-md shadow-blue-400 -top-1 left-1/2 -translate-x-1/2" />
+          <div className="absolute w-3 h-3 rounded-full bg-blue-600 shadow-md shadow-blue-400 -top-1.5 left-1/2 -translate-x-1/2" />
         </div>
 
         {/* Counter Orbit Ring */}
-        <div className="absolute inset-2 rounded-full border border-blue-200 animate-orbit-reverse" />
+        <div className="absolute inset-3 rounded-full border border-blue-200 animate-orbit-reverse" />
 
         {/* Orbiting Satellite Node 2 */}
-        <div className="absolute inset-2 animate-orbit-reverse">
-          <div className="absolute w-2 h-2 rounded-full bg-emerald-500 shadow-sm -bottom-1 left-1/2 -translate-x-1/2" />
+        <div className="absolute inset-3 animate-orbit-reverse">
+          <div className="absolute w-2.5 h-2.5 rounded-full bg-emerald-500 shadow-sm -bottom-1 left-1/2 -translate-x-1/2" />
         </div>
 
         {/* Center Pulse Core */}
-        <div className="relative w-9 h-9 rounded-full bg-linear-to-tr from-blue-600 to-indigo-600 flex items-center justify-center shadow-lg shadow-blue-500/20">
+        <div className="relative w-16 h-16 rounded-full bg-white dark:bg-[#09162a] border border-blue-200/90 dark:border-blue-500/40 flex items-center justify-center shadow-lg shadow-blue-500/20 p-2 ring-2 ring-blue-500/10">
           <Image
-            src="/Logo.png"
+            src="/garuda-logo copy.png"
             alt="Garuda"
-            width={20}
-            height={20}
+            width={56}
+            height={56}
             priority
             loading="eager"
-            className="w-5 h-5 object-contain brightness-0 invert"
+            className="w-full h-full object-contain"
           />
         </div>
 
@@ -78,16 +78,16 @@ export const OrbitLoader: React.FC<Readonly<OrbitLoaderProps>> = ({
       </div>
 
       <div className="text-center space-y-1">
-        <p className="text-sm font-semibold text-slate-800 tracking-wide">{text}</p>
-        {subtext && <p className="text-xs text-slate-500">{subtext}</p>}
+        <p className="text-base font-semibold text-slate-800 dark:text-slate-100 tracking-wide">{text}</p>
+        {subtext && <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400">{subtext}</p>}
       </div>
     </div>
   );
 
   if (fullScreen) {
     return (
-      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 backdrop-blur-sm animate-fade-in p-4">
-        <div className="bg-white/95 rounded-2xl border border-slate-200/90 shadow-2xl">
+      <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/30 dark:bg-black/60 backdrop-blur-sm animate-fade-in p-4">
+        <div className="bg-white/95 dark:bg-[#081220]/95 rounded-2xl border border-slate-200/90 dark:border-[#14233a] shadow-2xl">
           {loaderBody}
         </div>
       </div>

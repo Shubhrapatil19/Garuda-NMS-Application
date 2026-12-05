@@ -28,6 +28,7 @@ import {
   NetworkDevice,
   parsePollingFrequencySeconds,
 } from "@/services/deviceService";
+import { invalidateApiCache } from "@/services/apiClient";
 
 export type { NetworkDevice };
 
@@ -125,7 +126,7 @@ const DeviceTableView: React.FC<DeviceListProps> = ({
                       <AlertOctagon className="w-5 h-5" />
                     </div>
                     <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-                      Unable to Load Device Inventory
+                      Something went wrong
                     </p>
                     <p className="text-xs text-slate-400 max-w-md">{error}</p>
                     <button
@@ -321,7 +322,7 @@ const DeviceGridView: React.FC<
       <div className="p-12 text-center bg-slate-50/50 dark:bg-[#050b14]/50 flex flex-col items-center gap-2">
         <AlertOctagon className="w-6 h-6 text-rose-500" />
         <p className="text-sm font-semibold text-slate-700 dark:text-slate-200">
-          Unable to Load Device Inventory
+          Something went wrong
         </p>
         <p className="text-xs text-slate-400 max-w-md">{error}</p>
         <button
@@ -511,6 +512,7 @@ export const DeviceOnboardingView: React.FC<DeviceOnboardingViewProps> = ({
           : "Unable to retrieve device inventory from the server.";
       setError(msg);
       setDevices([]);
+      setSummaryDevices([]);
     } finally {
       setIsLoading(false);
     }
@@ -832,6 +834,34 @@ export const DeviceOnboardingView: React.FC<DeviceOnboardingViewProps> = ({
         </div>
       </div>
 
+      {error && !isLoading && summaryDevices.length === 0 ? (
+        <div className="bg-white dark:bg-[#081220] rounded-2xl border border-rose-200/80 dark:border-rose-900/50 p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="flex items-center gap-3">
+            <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+              <AlertOctagon className="w-5 h-5" />
+            </div>
+            <div>
+              <p className="text-sm font-bold text-slate-900 dark:text-white">
+                Something went wrong
+              </p>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                {error}
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => {
+              invalidateApiCache("/api/v1/devices");
+              void fetchDevices();
+            }}
+            className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 transition-colors cursor-pointer inline-flex items-center gap-1.5 self-start sm:self-auto shrink-0"
+          >
+            <RotateCw className="w-3.5 h-3.5" />
+            <span>Retry</span>
+          </button>
+        </div>
+      ) : (
       <OverviewCards
         showHeader={false}
         enableCountUp={false}
@@ -856,6 +886,7 @@ export const DeviceOnboardingView: React.FC<DeviceOnboardingViewProps> = ({
           }
         }}
       />
+      )}
 
       <div className="bg-white dark:bg-[#081220] rounded-2xl border border-slate-200/80 dark:border-[#14233a] shadow-xs overflow-hidden">
         <div className="p-4 sm:p-5 border-b border-slate-100 dark:border-[#14233a] flex flex-col md:flex-row md:items-center justify-between gap-3 bg-white dark:bg-[#081220]">
@@ -954,7 +985,10 @@ export const DeviceOnboardingView: React.FC<DeviceOnboardingViewProps> = ({
             totalDevicesCount={devices.length}
             isLoading={isLoading}
             error={error}
-            onRetry={fetchDevices}
+            onRetry={() => {
+              invalidateApiCache("/api/v1/devices");
+              void fetchDevices();
+            }}
             testingPingId={testingPingId}
             deletingId={deletingId}
             onPingTest={handlePingTest}
@@ -966,7 +1000,10 @@ export const DeviceOnboardingView: React.FC<DeviceOnboardingViewProps> = ({
             filteredDevices={filteredDevices}
             isLoading={isLoading}
             error={error}
-            onRetry={fetchDevices}
+            onRetry={() => {
+              invalidateApiCache("/api/v1/devices");
+              void fetchDevices();
+            }}
             testingPingId={testingPingId}
             deletingId={deletingId}
             onPingTest={handlePingTest}
