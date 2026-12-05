@@ -11,11 +11,13 @@ import {
   Network,
   Plus,
 } from "lucide-react";
+import { toast } from "sonner";
 import SiteInsightCard from "@/components/SiteInsightCard";
 import SiteTopologyDetailView from "@/components/SiteTopologyDetailView";
 import CreateSiteModal from "@/components/CreateSiteModal";
 import { CarrierSite } from "@/data/sitesData";
 import { siteService, SiteSummaryCounts } from "@/services/siteService";
+import { invalidateApiCache } from "@/services/apiClient";
 import { sanitizeApiError } from "@/utils/errorHandler";
 
 function mergeUnderlaysIntoSite(
@@ -44,6 +46,7 @@ export default function SitesInsightsView() {
   const [sites, setSites] = useState<CarrierSite[]>([]);
   const [availableStates, setAvailableStates] = useState<string[]>([]);
   const [summaryCounts, setSummaryCounts] = useState<SiteSummaryCounts | null>(null);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -51,6 +54,7 @@ export default function SitesInsightsView() {
   const [selectedState, setSelectedState] = useState<string>("All States");
   const [selectedStatus, setSelectedStatus] = useState<string>("All Statuses");
   const [selectedSite, setSelectedSite] = useState<CarrierSite | null>(null);
+  const [detailError, setDetailError] = useState<string | null>(null);
   const [isLoadingDetail, setIsLoadingDetail] = useState<boolean>(false);
   const [isRefreshingUnderlays, setIsRefreshingUnderlays] = useState<boolean>(false);
   const [isCreateSiteOpen, setIsCreateSiteOpen] = useState<boolean>(false);
@@ -107,11 +111,14 @@ export default function SitesInsightsView() {
   }, []);
 
   const fetchSummaryCounts = useCallback(async () => {
+    setSummaryError(null);
     try {
       const counts = await siteService.getSummaryCounts();
       setSummaryCounts(counts);
-    } catch {
-      // Retain zero/null state gracefully if endpoint fails
+    } catch (err: unknown) {
+      const msg = sanitizeApiError(err, "Something went wrong");
+      setSummaryCounts(null);
+      setSummaryError(msg);
     }
   }, []);
 
@@ -129,8 +136,17 @@ export default function SitesInsightsView() {
       void fetchStates();
       void fetchSummaryCounts();
     }, 0);
-    return () => clearTimeout(timer);
-  }, [fetchStates, fetchSummaryCounts]);
+
+    const onGlobalSync = () => {
+      void Promise.allSettled([fetchSites(), fetchStates(), fetchSummaryCounts()]);
+    };
+    window.addEventListener("garuda-api-sync", onGlobalSync);
+
+    return () => {
+      clearTimeout(timer);
+      window.removeEventListener("garuda-api-sync", onGlobalSync);
+    };
+  }, [fetchSites, fetchStates, fetchSummaryCounts]);
 
   // Sync selected site with URL search params (?site=<id>) and load full nested details via GET /api/v1/sites/{id}
   useEffect(() => {
@@ -138,6 +154,7 @@ export default function SitesInsightsView() {
 
     const loadSiteDetailByParam = async (siteParam: string) => {
       setIsLoadingDetail(true);
+      setDetailError(null);
       try {
         const match = sites.find(
           (s) =>
@@ -145,7 +162,12 @@ export default function SitesInsightsView() {
             s.name.toLowerCase() === siteParam.toLowerCase()
         );
         const full = await loadFullSiteAndUnderlays(siteParam, match || null);
-        setSelectedSite(full);
+        if (!full) {
+          setDetailError("Something went wrong while loading site topology details.");
+          setSelectedSite(null);
+        } else {
+          setSelectedSite(full);
+        }
       } finally {
         setIsLoadingDetail(false);
       }
@@ -177,6 +199,7 @@ export default function SitesInsightsView() {
   }, [sites, loadFullSiteAndUnderlays]);
 
   const handleSelectSite = async (site: CarrierSite) => {
+    setDetailError(null);
     setSelectedSite(site);
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
@@ -201,8 +224,12 @@ export default function SitesInsightsView() {
     if (!selectedSite) return;
     setIsRefreshingUnderlays(true);
     try {
+      invalidateApiCache(`/api/v1/sites/${encodeURIComponent(selectedSite.id)}/underlays`);
       const u = await siteService.getSiteUnderlays(selectedSite.id);
       setSelectedSite((prev) => (prev ? mergeUnderlaysIntoSite(prev, u) : prev));
+    } catch (err: unknown) {
+      const msg = sanitizeApiError(err, "Something went wrong while refreshing underlays.");
+      toast.error("Something went wrong", { description: msg });
     } finally {
       setIsRefreshingUnderlays(false);
     }
@@ -210,6 +237,7 @@ export default function SitesInsightsView() {
 
   const handleBackToList = () => {
     setSelectedSite(null);
+    setDetailError(null);
     if (typeof window !== "undefined") {
       const url = new URL(window.location.href);
       url.searchParams.delete("site");
@@ -237,6 +265,55 @@ export default function SitesInsightsView() {
     });
     return ["All States", ...Array.from(merged).sort()];
   }, [availableStates, sites]);
+
+  // Show dedicated error screen if direct URL site detail failed to load
+  if (detailError && !selectedSite && !isLoadingDetail) {
+    return (
+      <div className="bg-white dark:bg-[#081220] rounded-2xl border border-rose-200/80 dark:border-rose-900/50 p-12 text-center space-y-3">
+        <div className="w-12 h-12 rounded-2xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 flex items-center justify-center mx-auto">
+          <AlertOctagon className="w-6 h-6" />
+        </div>
+        <h3 className="text-base font-bold text-slate-900 dark:text-white">
+          Something went wrong
+        </h3>
+        <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md mx-auto">
+          {detailError}
+        </p>
+        <div className="flex items-center justify-center gap-2.5 pt-2">
+          <button
+            type="button"
+            onClick={handleBackToList}
+            className="px-4 py-2 rounded-xl text-xs font-semibold border border-slate-200 dark:border-[#14233a] text-slate-700 dark:text-slate-200 hover:bg-slate-50 dark:hover:bg-[#0c1a2d] cursor-pointer"
+          >
+            Back to All Sites
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const params = new URLSearchParams(window.location.search);
+              const siteParam = params.get("site");
+              if (siteParam) {
+                invalidateApiCache(`/api/v1/sites/${encodeURIComponent(siteParam)}`);
+                setIsLoadingDetail(true);
+                void loadFullSiteAndUnderlays(siteParam, null)
+                  .then((res) => {
+                    if (res) {
+                      setDetailError(null);
+                      setSelectedSite(res);
+                    }
+                  })
+                  .finally(() => setIsLoadingDetail(false));
+              }
+            }}
+            className="px-4 py-2 rounded-xl text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 cursor-pointer inline-flex items-center gap-1.5"
+          >
+            <RotateCw className="w-3.5 h-3.5" />
+            <span>Retry</span>
+          </button>
+        </div>
+      </div>
+    );
+  }
 
   // If a site is clicked, show the Site Topology Drilldown View
   if (selectedSite) {
@@ -352,6 +429,22 @@ export default function SitesInsightsView() {
       </div>
 
       {/* ─── Site Summary Count Badges (GET /api/v1/sites/summary-counts) ─── */}
+      {summaryError ? (
+        <div className="inline-flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-rose-50 dark:bg-rose-950/40 border border-rose-200/70 dark:border-rose-900/50 text-xs text-rose-700 dark:text-rose-300">
+          <AlertOctagon size={14} className="shrink-0" />
+          <span>Something went wrong loading site summary counts</span>
+          <button
+            type="button"
+            onClick={() => {
+              invalidateApiCache("/api/v1/sites/summary-counts");
+              void fetchSummaryCounts();
+            }}
+            className="font-semibold underline hover:no-underline cursor-pointer"
+          >
+            Retry
+          </button>
+        </div>
+      ) : (
       <div className="flex flex-wrap items-center gap-2.5">
         {[
           {
@@ -408,6 +501,7 @@ export default function SitesInsightsView() {
           );
         })}
       </div>
+      )}
 
       {/* ─── 3-Column Sites Grid (Backed by GET /api/v1/sites) ─── */}
       <div>
@@ -431,14 +525,17 @@ export default function SitesInsightsView() {
                 <AlertOctagon className="w-6 h-6" />
               </div>
               <h3 className="text-base font-bold text-slate-800 dark:text-white">
-                Unable to Load Carrier Sites
+                Something went wrong
               </h3>
               <p className="text-xs text-slate-500 dark:text-slate-400 max-w-md">
                 {error}
               </p>
               <button
                 type="button"
-                onClick={fetchSites}
+                onClick={() => {
+                  invalidateApiCache("/api/v1/sites");
+                  void fetchSites();
+                }}
                 className="mt-2 px-4 py-2 rounded-xl text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 transition-colors cursor-pointer inline-flex items-center gap-1.5 shadow-xs"
               >
                 <RotateCw className="w-3.5 h-3.5" />

@@ -31,6 +31,7 @@ import {
   ActiveAlertRule,
   AlertKpiMetrics,
 } from "@/services/alertService";
+import { invalidateApiCache } from "@/services/apiClient";
 import { sanitizeApiError } from "@/utils/errorHandler";
 
 export const getSeverityBadge = (severity: string): React.JSX.Element => {
@@ -157,11 +158,13 @@ export default function AlertEngineView() {
 
   // Summary KPI Metrics state (GET /api/v1/alerts/kpi)
   const [kpiMetrics, setKpiMetrics] = useState<AlertKpiMetrics | null>(null);
-  const [, setIsLoadingKpi] = useState<boolean>(true);
+  const [isLoadingKpi, setIsLoadingKpi] = useState<boolean>(true);
+  const [kpiError, setKpiError] = useState<string | null>(null);
 
-  // Active Alert Rules state (GET /api/v1/alerts/rules)
+  // Active Alert Rules state (GET /api/v1/alerts/rules — loaded lazily when Active Alert Rules tab opens)
   const [rules, setRules] = useState<ActiveAlertRule[]>([]);
-  const [isLoadingRules, setIsLoadingRules] = useState<boolean>(true);
+  const [isLoadingRules, setIsLoadingRules] = useState<boolean>(false);
+  const [hasLoadedRules, setHasLoadedRules] = useState<boolean>(false);
   const [rulesError, setRulesError] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<"triage" | "rules">("triage");
 
@@ -179,11 +182,17 @@ export default function AlertEngineView() {
 
   const fetchKpi = useCallback(async () => {
     setIsLoadingKpi(true);
+    setKpiError(null);
     try {
       const data = await alertService.getKpiMetrics();
       setKpiMetrics(data);
-    } catch {
-      // Gracefully retain existing state on error
+    } catch (err: unknown) {
+      const msg =
+        err instanceof Error
+          ? err.message
+          : "Something went wrong while fetching alert KPI metrics.";
+      setKpiMetrics(null);
+      setKpiError(msg);
     } finally {
       setIsLoadingKpi(false);
     }
@@ -218,6 +227,7 @@ export default function AlertEngineView() {
     try {
       const data = await alertService.getRules();
       setRules(data);
+      setHasLoadedRules(true);
     } catch (err: unknown) {
       const msg =
         err instanceof Error
@@ -231,31 +241,61 @@ export default function AlertEngineView() {
   }, []);
 
   useEffect(() => {
+    if (activeTab !== "triage") return;
     const timer = setTimeout(() => {
       fetchAlerts();
     }, 300);
     return () => clearTimeout(timer);
-  }, [fetchAlerts]);
+  }, [activeTab, fetchAlerts]);
+
+  useEffect(() => {
+    if (activeTab !== "triage") return;
+    const timer = setTimeout(() => {
+      fetchKpi();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [activeTab, fetchKpi]);
+
+  // Only call GET /api/v1/alerts/rules when user opens the Active Alert Rules tab
+  useEffect(() => {
+    if (activeTab !== "rules") return;
+    const timer = setTimeout(() => {
+      fetchRules();
+    }, 0);
+    return () => clearTimeout(timer);
+  }, [activeTab, fetchRules]);
 
   useEffect(() => {
     let isMounted = true;
-    const timer = setTimeout(() => {
-      if (isMounted) {
-        fetchRules();
-        fetchKpi();
+    const onGlobalSync = () => {
+      if (!isMounted) return;
+      if (activeTab === "rules") {
+        void fetchRules();
+      } else {
+        void Promise.allSettled([fetchAlerts(), fetchKpi()]);
       }
-    }, 0);
+    };
+    window.addEventListener("garuda-api-sync", onGlobalSync);
+
     return () => {
       isMounted = false;
-      clearTimeout(timer);
+      window.removeEventListener("garuda-api-sync", onGlobalSync);
     };
-  }, [fetchRules, fetchKpi]);
+  }, [activeTab, fetchAlerts, fetchRules, fetchKpi]);
 
   const handleSyncAll = async () => {
-    await Promise.allSettled([fetchAlerts(), fetchRules(), fetchKpi()]);
-    toast.info("Refreshed", {
-      description: "Alert events, active rules, and summary KPI metrics synchronized.",
-    });
+    invalidateApiCache("/api/v1/alerts");
+    if (activeTab === "rules") {
+      await fetchRules();
+      toast.info("Refreshed", {
+        description: "Active alert rules synchronized.",
+      });
+    } else {
+      await Promise.allSettled([fetchAlerts(), fetchKpi()]);
+      toast.info("Refreshed", {
+        description: "Alert events and summary KPI metrics synchronized.",
+      });
+    }
   };
 
   const handleRequestAcknowledge = (alert: AlertEvent) => {
@@ -312,10 +352,10 @@ export default function AlertEngineView() {
     }
   };
 
-  const activeAlertsCount = kpiMetrics?.activeAlerts ?? 0;
-  const criticalAlarmsCount = kpiMetrics?.criticalAlarms ?? 0;
-  const openTicketsCount = kpiMetrics?.openTickets ?? 0;
-  const suppressedCount = kpiMetrics?.suppressedCount ?? 0;
+  const activeAlertsCount = kpiMetrics ? kpiMetrics.activeAlerts : "—";
+  const criticalAlarmsCount = kpiMetrics ? kpiMetrics.criticalAlarms : "—";
+  const openTicketsCount = kpiMetrics ? kpiMetrics.openTickets : "—";
+  const suppressedCount = kpiMetrics ? kpiMetrics.suppressedCount : "—";
 
   const rulesKpiCards: KpiCardProps[] = [
     {
@@ -479,21 +519,51 @@ export default function AlertEngineView() {
         >
           <Sliders className="w-4 h-4" />
           <span>Active Alert Rules</span>
-          <span
-            className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
-              activeTab === "rules"
-                ? "bg-white/20 text-white"
-                : "bg-slate-200 dark:bg-[#162744] text-slate-700 dark:text-slate-300"
-            }`}
-          >
-            {rules.length}
-          </span>
+          {hasLoadedRules && (
+            <span
+              className={`px-2 py-0.5 rounded-full text-[10px] font-mono font-bold ${
+                activeTab === "rules"
+                  ? "bg-white/20 text-white"
+                  : "bg-slate-200 dark:bg-[#162744] text-slate-700 dark:text-slate-300"
+              }`}
+            >
+              {rules.length}
+            </span>
+          )}
         </button>
       </div>
 
       {activeTab === "triage" ? (
         <>
           {/* ─── Summary KPI Metrics Cards (GET /api/v1/alerts/kpi) ─── */}
+          {kpiError && !isLoadingKpi ? (
+            <div className="bg-white dark:bg-[#081220] rounded-2xl border border-rose-200/80 dark:border-rose-900/50 p-5 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 flex items-center justify-center shrink-0">
+                  <AlertOctagon className="w-5 h-5" />
+                </div>
+                <div>
+                  <p className="text-sm font-bold text-slate-900 dark:text-white">
+                    Something went wrong
+                  </p>
+                  <p className="text-xs text-slate-500 dark:text-slate-400">
+                    {kpiError}
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  invalidateApiCache("/api/v1/alerts/kpi");
+                  void fetchKpi();
+                }}
+                className="px-3.5 py-2 rounded-xl text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 transition-colors cursor-pointer inline-flex items-center gap-1.5 self-start sm:self-auto shrink-0"
+              >
+                <RotateCw className="w-3.5 h-3.5" />
+                <span>Retry</span>
+              </button>
+            </div>
+          ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             {/* Card 1: ACTIVE ALERTS (WARNING/SOFT) */}
             <div className="bg-white dark:bg-[#081220] rounded-2xl border border-slate-200/80 dark:border-[#14233a] p-5 shadow-xs flex flex-col justify-between hover:shadow-md transition-all">
@@ -611,6 +681,7 @@ export default function AlertEngineView() {
               </div>
             </div>
           </div>
+          )}
 
           {/* ─── Controls & Filter Bar (Matching Swagger API parameters) ─── */}
           <div className="bg-white dark:bg-[#081220] rounded-2xl border border-slate-200/80 dark:border-[#14233a] p-4 shadow-xs flex flex-wrap items-center justify-between gap-3">
@@ -736,14 +807,17 @@ export default function AlertEngineView() {
                         <AlertOctagon className="w-5 h-5" />
                       </div>
                       <p className="text-sm font-bold text-slate-800 dark:text-slate-200">
-                        Unable to Load Alert Events
+                        Something went wrong
                       </p>
                       <p className="text-xs text-slate-400 max-w-md">
                         {error}
                       </p>
                       <button
                         type="button"
-                        onClick={fetchAlerts}
+                        onClick={() => {
+                          invalidateApiCache("/api/v1/alerts");
+                          void fetchAlerts();
+                        }}
                         className="mt-2 px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 transition-colors cursor-pointer inline-flex items-center gap-1.5 shadow-xs"
                       >
                         <RotateCw className="w-3.5 h-3.5" />
@@ -905,14 +979,17 @@ export default function AlertEngineView() {
                             <AlertTriangle className="w-5 h-5" />
                           </div>
                           <p className="text-sm font-semibold text-slate-800 dark:text-slate-200">
-                            Failed to retrieve alert rules
+                            Something went wrong
                           </p>
                           <p className="text-xs text-slate-500 dark:text-slate-400">
                             {rulesError}
                           </p>
                           <button
                             type="button"
-                            onClick={fetchRules}
+                            onClick={() => {
+                              invalidateApiCache("/api/v1/alerts/rules");
+                              void fetchRules();
+                            }}
                             className="mt-3 px-3.5 py-1.5 rounded-lg text-xs font-semibold text-white bg-blue-600 hover:bg-blue-500 transition-colors cursor-pointer"
                           >
                             Retry Fetch
@@ -1016,8 +1093,8 @@ export default function AlertEngineView() {
         isOpen={isCreateRuleOpen}
         onClose={() => setIsCreateRuleOpen(false)}
         onSave={async () => {
-          await Promise.allSettled([fetchRules(), fetchAlerts()]);
           setActiveTab("rules");
+          await fetchRules();
         }}
       />
 

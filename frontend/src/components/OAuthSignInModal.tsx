@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState } from "react";
+import { createPortal } from "react-dom";
 import { X, UserPlus, ArrowRight, Loader2 } from "lucide-react";
 
 export interface OAuthAccount {
@@ -30,7 +31,7 @@ export const OAuthSignInModal: React.FC<Readonly<OAuthSignInModalProps>> = ({
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [selectedEmail, setSelectedEmail] = useState<string | null>(null);
 
-  if (!isOpen || !provider) return null;
+  if (typeof document === "undefined" || !isOpen || !provider) return null;
 
   const isGoogle = provider === "GOOGLE";
 
@@ -79,16 +80,27 @@ export const OAuthSignInModal: React.FC<Readonly<OAuthSignInModalProps>> = ({
     }
   };
 
-  return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75 backdrop-blur-md animate-fade-in">
+  return createPortal(
+    <div
+      role="dialog"
+      aria-modal="true"
+      className="fixed inset-0 z-99999 flex items-center justify-center p-4 overflow-hidden"
+    >
+      <button
+        type="button"
+        aria-label="Close sign in modal backdrop"
+        tabIndex={-1}
+        onClick={() => !isSubmitting && onClose()}
+        className="fixed inset-0 bg-slate-950/65 dark:bg-black/80 backdrop-blur-md transition-opacity cursor-pointer border-0 p-0"
+      />
       <div
-        className="w-full max-w-110 rounded-2xl bg-[#0b1728] border border-[#1d3558] shadow-2xl overflow-hidden relative"
+        className="w-full max-w-110 rounded-2xl bg-white dark:bg-[#081326] border border-slate-200/90 dark:border-[#1a2b44] shadow-2xl overflow-hidden relative z-10 animate-fade-in"
       >
         {/* Top Header Bar */}
-        <div className="px-6 pt-6 pb-4 flex items-center justify-between border-b border-[#162744]">
+        <div className="px-6 pt-5 pb-4 flex items-center justify-between border-b border-slate-100 dark:border-[#15243b] bg-slate-50/70 dark:bg-[#060f1d]">
           <div className="flex items-center gap-3">
             {isGoogle ? (
-              <div className="w-9 h-9 rounded-full bg-white flex items-center justify-center shadow-md p-1.5 shrink-0">
+              <div className="w-9 h-9 rounded-full bg-white border border-slate-200/80 dark:border-transparent flex items-center justify-center shadow-sm p-1.5 shrink-0">
                 <svg className="w-full h-full" viewBox="0 0 24 24" role="img" aria-hidden="true">
                   <title>Google logo</title>
                   <path
@@ -122,11 +134,11 @@ export const OAuthSignInModal: React.FC<Readonly<OAuthSignInModalProps>> = ({
               </div>
             )}
             <div>
-              <h3 className="text-base font-bold text-white tracking-tight">
+              <h3 className="text-base font-bold text-slate-900 dark:text-white tracking-tight">
                 {isGoogle ? "Sign in with Google" : "Sign in with GitHub"}
               </h3>
-              <p className="text-xs text-slate-400">
-                to continue to <span className="text-slate-200 font-medium">{organizationName}</span>
+              <p className="text-xs text-slate-500 dark:text-slate-400">
+                to continue to <span className="text-slate-800 dark:text-slate-200 font-medium">{organizationName}</span>
               </p>
             </div>
           </div>
@@ -134,7 +146,8 @@ export const OAuthSignInModal: React.FC<Readonly<OAuthSignInModalProps>> = ({
             type="button"
             onClick={onClose}
             disabled={isSubmitting}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800/60 transition-colors disabled:opacity-40"
+            aria-label="Close modal"
+            className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-white hover:bg-slate-200/60 dark:hover:bg-slate-800/60 transition-colors cursor-pointer disabled:opacity-40"
           >
             <X className="w-4 h-4" />
           </button>
@@ -143,7 +156,7 @@ export const OAuthSignInModal: React.FC<Readonly<OAuthSignInModalProps>> = ({
         {/* Modal Body */}
         <div className="p-6">
           <div className="mb-4">
-            <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+            <span className="text-xs font-semibold uppercase tracking-wider text-slate-500 dark:text-slate-400">
               Choose an account
             </span>
           </div>
@@ -167,8 +180,8 @@ export const OAuthSignInModal: React.FC<Readonly<OAuthSignInModalProps>> = ({
                   onClick={() => handleAccountClick(acc)}
                   className={`w-full p-3.5 rounded-xl border flex items-center justify-between text-left transition-all cursor-pointer ${
                     isChosen
-                      ? "bg-blue-600/15 border-blue-500 ring-2 ring-blue-500/20"
-                      : "bg-[#0f1f35] hover:bg-[#142844] border-[#1c3355] text-slate-200"
+                      ? "bg-blue-50 dark:bg-blue-600/15 border-blue-500 ring-2 ring-blue-500/20"
+                      : "bg-slate-50 hover:bg-slate-100 dark:bg-[#0f1f35] dark:hover:bg-[#142844] border-slate-200 dark:border-[#1c3355] text-slate-800 dark:text-slate-200"
                   } disabled:opacity-70 disabled:cursor-not-allowed`}
                 >
                   <div className="flex items-center gap-3.5 min-w-0">
@@ -176,17 +189,17 @@ export const OAuthSignInModal: React.FC<Readonly<OAuthSignInModalProps>> = ({
                       {initials}
                     </div>
                     <div className="min-w-0">
-                      <div className="text-sm font-semibold text-white truncate">
+                      <div className="text-sm font-semibold text-slate-900 dark:text-white truncate">
                         {acc.name}
                       </div>
-                      <div className="text-xs text-slate-400 truncate">
+                      <div className="text-xs text-slate-500 dark:text-slate-400 truncate">
                         {acc.email}
                       </div>
                     </div>
                   </div>
 
                   {isSubmitting && isChosen ? (
-                    <Loader2 className="w-4 h-4 text-cyan-400 animate-spin shrink-0" />
+                    <Loader2 className="w-4 h-4 text-blue-600 dark:text-cyan-400 animate-spin shrink-0" />
                   ) : (
                     <ArrowRight className="w-4 h-4 text-slate-400 shrink-0 group-hover:translate-x-0.5 transition-transform" />
                   )}
@@ -200,16 +213,16 @@ export const OAuthSignInModal: React.FC<Readonly<OAuthSignInModalProps>> = ({
                 type="button"
                 disabled={isSubmitting}
                 onClick={() => setShowCustomForm(true)}
-                className="w-full p-3 rounded-xl border border-dashed border-[#1e3455] hover:border-slate-500 text-slate-300 hover:text-white hover:bg-[#0f1f35]/50 text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer"
+                className="w-full p-3 rounded-xl border border-dashed border-slate-300 dark:border-[#1e3455] hover:border-blue-400 dark:hover:border-slate-500 text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white hover:bg-slate-50 dark:hover:bg-[#0f1f35]/50 text-xs font-semibold flex items-center justify-center gap-2 transition-all cursor-pointer"
               >
-                <UserPlus className="w-4 h-4 text-cyan-400" />
+                <UserPlus className="w-4 h-4 text-blue-600 dark:text-cyan-400" />
                 <span>Use another {isGoogle ? "Google" : "GitHub"} account</span>
               </button>
             ) : (
               <form onSubmit={handleCustomSubmit} className="pt-2 space-y-3">
-                <div className="p-3.5 rounded-xl bg-[#091528] border border-[#1c3355] space-y-2.5">
+                <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-[#091528] border border-slate-200 dark:border-[#1c3355] space-y-2.5">
                   <div>
-                    <label htmlFor="oauth-custom-name" className="block text-[11px] font-medium text-slate-300 mb-1">
+                    <label htmlFor="oauth-custom-name" className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
                       Full Name
                     </label>
                     <input
@@ -219,11 +232,11 @@ export const OAuthSignInModal: React.FC<Readonly<OAuthSignInModalProps>> = ({
                       value={customName}
                       onChange={(e) => setCustomName(e.target.value)}
                       placeholder="e.g. Jayesh Nikumbh"
-                      className="w-full bg-[#0b1728] border border-[#1a2f4d] rounded-lg px-3 py-2 text-xs text-slate-100 placeholder-slate-500 outline-none focus:border-blue-500"
+                      className="w-full bg-white dark:bg-[#0b1728] border border-slate-200 dark:border-[#1a2f4d] rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 outline-none focus:border-blue-500"
                     />
                   </div>
                   <div>
-                    <label htmlFor="oauth-custom-email" className="block text-[11px] font-medium text-slate-300 mb-1">
+                    <label htmlFor="oauth-custom-email" className="block text-[11px] font-medium text-slate-700 dark:text-slate-300 mb-1">
                       {isGoogle ? "Google Email" : "GitHub Email / Username"}
                     </label>
                     <input
@@ -233,14 +246,14 @@ export const OAuthSignInModal: React.FC<Readonly<OAuthSignInModalProps>> = ({
                       value={customEmail}
                       onChange={(e) => setCustomEmail(e.target.value)}
                       placeholder="e.g. user@gmail.com"
-                      className="w-full bg-[#0b1728] border border-[#1a2f4d] rounded-lg px-3 py-2 text-xs text-slate-100 placeholder-slate-500 outline-none focus:border-blue-500"
+                      className="w-full bg-white dark:bg-[#0b1728] border border-slate-200 dark:border-[#1a2f4d] rounded-lg px-3 py-2 text-xs text-slate-900 dark:text-slate-100 placeholder-slate-400 dark:placeholder-slate-500 outline-none focus:border-blue-500"
                     />
                   </div>
                   <div className="flex items-center gap-2 pt-1">
                     <button
                       type="submit"
                       disabled={isSubmitting || !customEmail.trim()}
-                      className="flex-1 py-2 rounded-lg bg-blue-600 hover:bg-blue-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50"
+                      className="flex-1 py-2 rounded-lg bg-blue-600 hover:bg-blue-700 dark:hover:bg-blue-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
                     >
                       {isSubmitting ? (
                         <>
@@ -254,7 +267,7 @@ export const OAuthSignInModal: React.FC<Readonly<OAuthSignInModalProps>> = ({
                     <button
                       type="button"
                       onClick={() => setShowCustomForm(false)}
-                      className="py-2 px-3 rounded-lg bg-slate-800 hover:bg-slate-700 text-slate-300 text-xs font-medium transition-colors"
+                      className="py-2 px-3 rounded-lg bg-slate-200 hover:bg-slate-300 dark:bg-slate-800 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-300 text-xs font-medium transition-colors cursor-pointer"
                     >
                       Cancel
                     </button>
@@ -265,12 +278,13 @@ export const OAuthSignInModal: React.FC<Readonly<OAuthSignInModalProps>> = ({
           </div>
 
           {/* Privacy & Permissions notice */}
-          <p className="mt-5 text-[11px] text-slate-400 leading-relaxed text-center">
+          <p className="mt-5 text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed text-center">
             To continue, {isGoogle ? "Google" : "GitHub"} will share your name, email address, language preference, and profile picture with Garuda NMS.
           </p>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 

@@ -6,6 +6,7 @@ import { authService } from "@/services/authService";
 import { useAuth } from "@/hooks/useAuth";
 import { dashboardService } from "@/services/dashboardService";
 import { alertService } from "@/services/alertService";
+import { clearApiCache } from "@/services/apiClient";
 import Sidebar from "@/components/Sidebar";
 import Header from "@/components/Header";
 import LogoutConfirmModal from "@/components/LogoutConfirmModal";
@@ -104,13 +105,10 @@ export default function AppShell({ children }: AppShellProps) {
         .map((a) => a.id || a.eventId)
         .filter(Boolean);
       setActiveAlertIds(unresolvedIds);
-      if (pathname?.startsWith("/alert-engine")) {
-        markAlertIdsAsSeen(unresolvedIds);
-      }
     } catch {
       // Keep zero/existing count cleanly on fetch failure
     }
-  }, [user, isAppRoute, isAuthPage, pathname, markAlertIdsAsSeen]);
+  }, [user, isAppRoute, isAuthPage]);
 
   // Fetch unseen alert count when authenticated and mark seen whenever user visits Alert Engine
   useEffect(() => {
@@ -221,9 +219,11 @@ export default function AppShell({ children }: AppShellProps) {
     }
   };
 
-  // Handle Global Telemetry Sync
+  // Handle Global Telemetry Sync (bypasses & clears API cache for fresh live data)
   const handleSync = async () => {
     setIsSyncing(true);
+    clearApiCache();
+    window.dispatchEvent(new CustomEvent("garuda-api-sync"));
     try {
       const [res] = await Promise.allSettled([
         dashboardService.syncNow(),
