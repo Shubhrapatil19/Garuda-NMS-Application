@@ -345,12 +345,13 @@ export const siteService = {
   },
 
   /**
-   * Fetch distinct states for dropdown filter
+   * Fetch distinct states for dropdown filter (cached 5 mins; invalidated on site creation)
    * GET /api/v1/sites/states
    */
   async getDistinctStates(): Promise<string[]> {
     const res = await apiRequest<unknown>("/api/v1/sites/states", {
       method: "GET",
+      cacheTtlMs: 5 * 60 * 1000,
     });
     return extractStatesArray(res);
   },

@@ -17,8 +17,6 @@ import {
 } from "lucide-react";
 import GarudaLogo from "@/components/GarudaLogo";
 
-import dbData from "../../data/db.json";
-
 export interface NavigationItem {
   id: string;
   label: string;
@@ -52,6 +50,7 @@ export const defaultNavigationItems = networkEngineerNavigationItems;
 export interface SidebarUser {
   name?: string;
   role?: string;
+  organization?: string;
   initials?: string;
   avatar?: string;
 }
@@ -76,14 +75,18 @@ export const Sidebar: React.FC<Readonly<SidebarProps>> = ({
   isCollapsed = false,
   onToggleCollapse,
   items,
-  user = dbData.users[0],
+  user = null,
   onLogout,
   className = "",
   mobileOpen = false,
   onCloseMobile,
   alertBadgeCount = 0,
 }) => {
-  const isAdmin = (user?.role || "").toLowerCase().includes("admin");
+  const displayRole =
+    user?.role && user.role !== "NOC Lead Engineer"
+      ? user.role
+      : user?.organization || "";
+  const isAdmin = displayRole.toLowerCase().includes("admin");
   const navItems = items || (isAdmin ? adminNavigationItems : networkEngineerNavigationItems);
 
   // On mobile (< lg / 1024px) or when mobile drawer is open, sidebar must NEVER be collapsed.
@@ -206,13 +209,11 @@ export const Sidebar: React.FC<Readonly<SidebarProps>> = ({
       )}
 
       <aside
-        className={`fixed inset-y-0 left-0 z-50 lg:static lg:h-screen lg:top-0 bg-white dark:bg-[#081426] border-r border-slate-200 dark:border-[#12233b] transition-all duration-300 ease-in-out flex flex-col justify-between select-none shrink-0 shadow-2xl lg:shadow-xl ${
-          mobileOpen
-            ? "translate-x-0 w-72 max-w-[85vw]"
-            : "-translate-x-full lg:translate-x-0"
-        } ${
-          collapsed ? "lg:w-20" : "lg:w-64"
-        } ${className}`}
+        className={`fixed inset-y-0 left-0 z-50 lg:static lg:h-screen lg:top-0 bg-white dark:bg-[#081426] border-r border-slate-200 dark:border-[#12233b] transition-all duration-300 ease-in-out flex flex-col justify-between select-none shrink-0 shadow-2xl lg:shadow-xl ${mobileOpen
+          ? "translate-x-0 w-72 max-w-[85vw]"
+          : "-translate-x-full lg:translate-x-0"
+          } ${collapsed ? "lg:w-20" : "lg:w-64"
+          } ${className}`}
         aria-label="Main Sidebar Navigation"
       >
         {/* Border Floating Collapse / Expand Toggle Button (Desktop only) */}
@@ -225,9 +226,8 @@ export const Sidebar: React.FC<Readonly<SidebarProps>> = ({
           >
             <ChevronLeft
               size={13}
-              className={`transition-transform duration-300 text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 ${
-                collapsed ? "rotate-180" : ""
-              }`}
+              className={`transition-transform duration-300 text-slate-400 group-hover:text-blue-600 dark:group-hover:text-blue-400 ${collapsed ? "rotate-180" : ""
+                }`}
             />
           </button>
         )}
@@ -235,16 +235,14 @@ export const Sidebar: React.FC<Readonly<SidebarProps>> = ({
         <div className="flex flex-col flex-1 min-h-0 overflow-hidden">
           {/* Top Header: GarudaLogo & Mobile Close Button */}
           <div
-            className={`h-17 shrink-0 flex items-center justify-between border-b border-slate-200/80 dark:border-[#14233a] transition-all duration-300 ${
-              collapsed ? "lg:justify-center px-4 lg:px-0" : "px-4"
-            }`}
+            className={`h-17 shrink-0 flex items-center justify-between border-b border-slate-200/80 dark:border-[#14233a] transition-all duration-300 ${collapsed ? "lg:justify-center px-4 lg:px-0" : "px-4"
+              }`}
           >
             {/* Logo Brand Area */}
             <button
               type="button"
-              className={`flex items-center overflow-hidden bg-transparent border-0 p-0 text-left cursor-pointer ${
-                collapsed ? "lg:justify-center" : ""
-              }`}
+              className={`flex items-center min-w-0 overflow-hidden bg-transparent border-0 p-0 text-left cursor-pointer ${collapsed ? "lg:justify-center" : "flex-1 pr-2"
+                }`}
               onClick={() => {
                 if (collapsed && onToggleCollapse) {
                   onToggleCollapse();
@@ -260,6 +258,8 @@ export const Sidebar: React.FC<Readonly<SidebarProps>> = ({
                 theme="auto"
                 showText={!collapsed}
                 showSubtitle={!collapsed}
+                marqueeSubtitle={!collapsed}
+                className={collapsed ? "" : "w-full"}
               />
             </button>
 
@@ -277,193 +277,181 @@ export const Sidebar: React.FC<Readonly<SidebarProps>> = ({
             )}
           </div>
 
-        {/* Navigation Items List */}
-        <nav
-          ref={navRef}
-          className="flex-1 py-4 px-3 space-y-1.5 overflow-y-auto overflow-x-hidden relative"
-        >
-          {/* Animated Sliding Active Background Pill */}
-          <div
-            className={`absolute rounded-xl pointer-events-none bg-blue-50/90 border border-blue-200/90 shadow-xs dark:bg-[#0d223f] dark:border-[#1e3c66] dark:shadow-[0_0_15px_rgba(0,153,255,0.14)] ${
-              collapsed
+          {/* Navigation Items List */}
+          <nav
+            ref={navRef}
+            className="flex-1 py-4 px-3 space-y-1.5 overflow-y-auto overflow-x-hidden relative"
+          >
+            {/* Animated Sliding Active Background Pill */}
+            <div
+              className={`absolute rounded-xl pointer-events-none bg-blue-50/90 border border-blue-200/90 shadow-xs dark:bg-[#0d223f] dark:border-[#1e3c66] dark:shadow-[0_0_15px_rgba(0,153,255,0.14)] ${collapsed
                 ? "w-11 h-11 left-1/2 -translate-x-1/2"
                 : "left-3 right-3"
-            } ${
-              indicatorStyle.isReady
-                ? "transition-all duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)]"
-                : "transition-none"
-            }`}
-            style={{
-              top: `${indicatorStyle.top}px`,
-              height: collapsed ? "44px" : `${indicatorStyle.height}px`,
-              opacity: indicatorStyle.opacity,
-            }}
-          >
-            {/* Left Blue Glowing Accent Bar (Only shown in expanded mode for clean alignment) */}
-            {!collapsed && (
-              <div className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 bg-[#0099ff] rounded-r-full shadow-[0_0_8px_rgba(0,153,255,0.8)]" />
-            )}
-          </div>
+                } ${indicatorStyle.isReady
+                  ? "transition-all duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)]"
+                  : "transition-none"
+                }`}
+              style={{
+                top: `${indicatorStyle.top}px`,
+                height: collapsed ? "44px" : `${indicatorStyle.height}px`,
+                opacity: indicatorStyle.opacity,
+              }}
+            >
+              {/* Left Blue Glowing Accent Bar (Only shown in expanded mode for clean alignment) */}
+              {!collapsed && (
+                <div className="absolute left-0 top-1/2 -translate-y-1/2 w-1 h-5 bg-[#0099ff] rounded-r-full shadow-[0_0_8px_rgba(0,153,255,0.8)]" />
+              )}
+            </div>
 
-          {navItems.map((item, index) => {
-            const Icon = item.icon;
-            const isActive = isItemActive(item);
-            const resolvedBadge =
-              item.id === "alert-engine"
-                ? alertBadgeCount > 0
-                  ? alertBadgeCount > 99
-                    ? "99+"
-                    : String(alertBadgeCount)
-                  : null
-                : item.badge;
+            {navItems.map((item, index) => {
+              const Icon = item.icon;
+              const isActive = isItemActive(item);
+              const resolvedBadge =
+                item.id === "alert-engine"
+                  ? alertBadgeCount > 0
+                    ? alertBadgeCount > 99
+                      ? "99+"
+                      : String(alertBadgeCount)
+                    : null
+                  : item.badge;
 
-            return (
-              <button
-                key={item.id}
-                ref={(el) => {
-                  itemRefs.current[index] = el;
-                }}
-                type="button"
-                onClick={() => handleItemClick(item)}
-                title={collapsed ? item.label : undefined}
-                className={`h-11 flex items-center transition-colors duration-200 rounded-xl cursor-pointer relative z-10 group outline-none focus:outline-none focus-visible:outline-none focus:ring-0 active:scale-[0.98] ${
-                  collapsed
+              return (
+                <button
+                  key={item.id}
+                  ref={(el) => {
+                    itemRefs.current[index] = el;
+                  }}
+                  type="button"
+                  onClick={() => handleItemClick(item)}
+                  title={collapsed ? item.label : undefined}
+                  className={`h-11 flex items-center transition-colors duration-200 rounded-xl cursor-pointer relative z-10 group outline-none focus:outline-none focus-visible:outline-none focus:ring-0 active:scale-[0.98] ${collapsed
                     ? "w-11 mx-auto justify-center px-0"
                     : "w-full px-3.5 justify-between"
-                } ${
-                  isActive
-                    ? "text-blue-700 font-semibold dark:text-white"
-                    : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 dark:text-slate-300 dark:hover:text-white dark:hover:bg-[#0c1e38]/60 font-medium"
-                }`}
-              >
-                <div
-                  className={`flex items-center min-w-0 ${
-                    collapsed ? "justify-center" : "gap-3.5"
-                  }`}
+                    } ${isActive
+                      ? "text-blue-700 font-semibold dark:text-white"
+                      : "text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 dark:text-slate-300 dark:hover:text-white dark:hover:bg-[#0c1e38]/60 font-medium"
+                    }`}
                 >
-                  <span className="w-5 h-5 flex items-center justify-center shrink-0">
-                    <Icon
-                      size={20}
-                      strokeWidth={isActive ? 2.2 : 1.9}
-                      className={`transition-all duration-300 ${
-                        isActive
+                  <div
+                    className={`flex items-center min-w-0 ${collapsed ? "justify-center" : "gap-3.5"
+                      }`}
+                  >
+                    <span className="w-5 h-5 flex items-center justify-center shrink-0">
+                      <Icon
+                        size={20}
+                        strokeWidth={isActive ? 2.2 : 1.9}
+                        className={`transition-all duration-300 ${isActive
                           ? "text-blue-600 dark:text-[#38bdf8] scale-105 drop-shadow-[0_0_6px_rgba(56,189,248,0.35)]"
                           : "text-slate-400 group-hover:text-blue-600 dark:text-slate-400 dark:group-hover:text-[#38bdf8] scale-100"
-                      }`}
-                    />
-                  </span>
-                  <span
-                    className={`text-[15px] tracking-tight truncate whitespace-nowrap transition-all duration-300 ${
-                      collapsed
+                          }`}
+                      />
+                    </span>
+                    <span
+                      className={`text-[15px] tracking-tight truncate whitespace-nowrap transition-all duration-300 ${collapsed
                         ? "max-w-0 opacity-0 -translate-x-2 pointer-events-none"
                         : "max-w-40 opacity-100 translate-x-0"
-                    } ${
-                      isActive
-                        ? "text-blue-700 dark:text-white font-semibold"
-                        : "text-slate-600 dark:text-slate-300 font-medium group-hover:text-slate-900 dark:group-hover:text-white"
-                    }`}
-                  >
-                    {item.label}
-                  </span>
-                </div>
-
-                {/* Badge: Full pill in expanded, tiny indicator dot in collapsed */}
-                {resolvedBadge && (
-                  collapsed ? (
-                    <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-[#081426]" />
-                  ) : (
-                    <span
-                      className="px-2 py-0.5 rounded-full text-[12px] font-semibold bg-rose-500/15 text-rose-600 border border-rose-200 dark:bg-rose-500/20 dark:text-rose-400 dark:border-rose-500/35 shadow-xs shrink-0 ml-auto transition-all duration-300"
+                        } ${isActive
+                          ? "text-blue-700 dark:text-white font-semibold"
+                          : "text-slate-600 dark:text-slate-300 font-medium group-hover:text-slate-900 dark:group-hover:text-white"
+                        }`}
                     >
-                      {resolvedBadge}
+                      {item.label}
                     </span>
-                  )
-                )}
-              </button>
-            );
-          })}
-        </nav>
-      </div>
+                  </div>
 
-      {/* Sidebar Footer: Avatar & User Profile */}
-      <div className="p-3 border-t border-slate-200 dark:border-[#12233b] bg-slate-50 dark:bg-[#071120]">
-        <div
-          className={`flex items-center rounded-xl p-2 transition-colors hover:bg-slate-100 dark:hover:bg-[#0c1e38]/70 group ${
-            collapsed ? "justify-center px-0" : "justify-between"
-          }`}
-          title={
-            collapsed
-              ? user?.name
-                ? `${user.name} (${user.role || "Engineer"})`
-                : "User Profile"
-              : undefined
-          }
-        >
-          <div className="flex items-center gap-3 min-w-0 overflow-hidden">
-            {/* Avatar Circle with Online Status */}
-            <div className="relative shrink-0">
-              <div
-                className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold tracking-tight shadow-xs border transition-colors ${
-                  isAdmin
+                  {/* Badge: Full pill in expanded, tiny indicator dot in collapsed */}
+                  {resolvedBadge && (
+                    collapsed ? (
+                      <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-[#081426]" />
+                    ) : (
+                      <span
+                        className="px-2 py-0.5 rounded-full text-[12px] font-semibold bg-rose-500/15 text-rose-600 border border-rose-200 dark:bg-rose-500/20 dark:text-rose-400 dark:border-rose-500/35 shadow-xs shrink-0 ml-auto transition-all duration-300"
+                      >
+                        {resolvedBadge}
+                      </span>
+                    )
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+        </div>
+
+        {/* Sidebar Footer: Avatar & User Profile */}
+        <div className="p-3 border-t border-slate-200 dark:border-[#12233b] bg-slate-50 dark:bg-[#071120]">
+          <div
+            className={`flex items-center rounded-xl p-2 transition-colors hover:bg-slate-100 dark:hover:bg-[#0c1e38]/70 group ${collapsed ? "justify-center px-0" : "justify-between"
+              }`}
+            title={
+              collapsed
+                ? user?.name
+                  ? `${user.name}${displayRole ? ` (${displayRole})` : ""}`
+                  : "User Profile"
+                : undefined
+            }
+          >
+            <div className="flex items-center gap-3 min-w-0 overflow-hidden">
+              {/* Avatar Circle with Online Status */}
+              <div className="relative shrink-0">
+                <div
+                  className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold tracking-tight shadow-xs border transition-colors ${isAdmin
                     ? "bg-indigo-100 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300 border-indigo-300 dark:border-indigo-600/40"
                     : "bg-blue-100 text-blue-700 dark:bg-[#0c1f3c] dark:text-white border-blue-200 dark:border-blue-500/30"
-                }`}
-              >
-                {user?.initials || (user?.name ? user.name.slice(0, 2).toUpperCase() : "U")}
+                    }`}
+                >
+                  {user?.initials || (user?.name ? user.name.slice(0, 2).toUpperCase() : "U")}
+                </div>
+                <span
+                  className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#071120]"
+                  title="Online"
+                />
               </div>
-              <span
-                className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#071120]"
-                title="Online"
-              />
-            </div>
 
-            {/* Name and Role with smooth collapse transition */}
-            <div
-              className={`flex flex-col leading-tight min-w-0 transition-all duration-300 overflow-hidden ${
-                collapsed
+              {/* Name and Role with smooth collapse transition */}
+              <div
+                className={`flex flex-col leading-tight min-w-0 transition-all duration-300 overflow-hidden ${collapsed
                   ? "max-w-0 opacity-0 -translate-x-2 pointer-events-none"
                   : "max-w-35 opacity-100 translate-x-0"
-              }`}
-            >
-              <span className="font-bold text-[14px] text-slate-800 dark:text-white truncate">
-                {user?.name}
-              </span>
-              <div className="flex items-center gap-1 mt-0.5 min-w-0">
-                {isAdmin ? (
-                  <span className="inline-flex items-center text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60 truncate">
-                    Administrator
-                  </span>
-                ) : (
-                  <span className="text-[12px] font-medium text-slate-500 dark:text-slate-400 truncate">
-                    {user?.role || "Network Engineer"}
-                  </span>
-                )}
+                  }`}
+              >
+                <span className="font-bold text-[14px] text-slate-800 dark:text-white truncate">
+                  {user?.name}
+                </span>
+                <div className="flex items-center gap-1 mt-0.5 min-w-0">
+                  {isAdmin ? (
+                    <span className="inline-flex items-center text-[10px] font-bold px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 border border-indigo-200/60 dark:border-indigo-800/60 truncate">
+                      Administrator
+                    </span>
+                  ) : (
+                    <span className="text-[12px] font-medium text-slate-500 dark:text-slate-400 truncate">
+                      {displayRole}
+                    </span>
+                  )}
+                </div>
               </div>
             </div>
-          </div>
 
-          {/* Logout button with smooth collapse transition */}
-          {onLogout && (
-            <button
-              type="button"
-              onClick={(e) => {
-                e.preventDefault();
-                e.stopPropagation();
-                onLogout();
-              }}
-              className={`p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:text-rose-400 dark:hover:bg-rose-500/10 transition-all duration-300 cursor-pointer shrink-0 outline-none focus:outline-none focus-visible:outline-none focus:ring-0 ${
-                collapsed
+            {/* Logout button with smooth collapse transition */}
+            {onLogout && (
+              <button
+                type="button"
+                onClick={(e) => {
+                  e.preventDefault();
+                  e.stopPropagation();
+                  onLogout();
+                }}
+                className={`p-1.5 rounded-lg text-slate-400 hover:text-rose-600 hover:bg-rose-50 dark:hover:text-rose-400 dark:hover:bg-rose-500/10 transition-all duration-300 cursor-pointer shrink-0 outline-none focus:outline-none focus-visible:outline-none focus:ring-0 ${collapsed
                   ? "max-w-0 opacity-0 p-0 pointer-events-none overflow-hidden"
                   : "max-w-8 opacity-100"
-              }`}
-              title="Sign out"
-            >
-              <LogOut size={18} />
-            </button>
-          )}
+                  }`}
+                title="Sign out"
+              >
+                <LogOut size={18} />
+              </button>
+            )}
+          </div>
         </div>
-      </div>
-    </aside>
+      </aside>
     </>
   );
 };

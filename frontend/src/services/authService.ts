@@ -1,4 +1,4 @@
-import { getApiBaseUrl } from "./apiClient";
+import { getApiBaseUrl, clearApiCache } from "./apiClient";
 import { organizationService, Organization } from "./organizationService";
 import dbData from "../../data/db.json";
 import { sanitizeApiError } from "../utils/errorHandler";
@@ -110,10 +110,17 @@ export interface ResetPasswordPayload {
   confirmPassword: string;
 }
 
+export interface ChangePasswordPayload {
+  currentPassword: string;
+  newPassword: string;
+  confirmPassword: string;
+}
+
 const STORAGE_KEY = "garuda_auth_user";
 
 /** Persist session and token strictly per browser tab via sessionStorage (no cross-tab cookie sharing). */
 function persistBrowserSession(session: UserSession, token?: string): void {
+  clearApiCache();
   if (typeof window === "undefined") return;
   try {
     sessionStorage.setItem(STORAGE_KEY, JSON.stringify(session));
@@ -141,6 +148,7 @@ function persistBrowserSession(session: UserSession, token?: string): void {
 
 /** Clear all session and legacy persisted auth state. */
 function clearBrowserSession(): void {
+  clearApiCache();
   if (typeof window === "undefined") return;
   try {
     sessionStorage.removeItem(STORAGE_KEY);
@@ -164,15 +172,81 @@ function clearBrowserSession(): void {
   );
 }
 
+interface JwtUserClaims {
+  sub?: string;
+  email?: string;
+  organization?: string;
+  orgName?: string;
+  role?: string;
+  roles?: string[];
+  authorities?: string[];
+}
+
+function decodeJwtClaims(token?: string | null): JwtUserClaims | null {
+  if (!token || typeof window === "undefined") return null;
+  try {
+    const parts = token.split(".");
+    if (parts.length < 2) return null;
+    const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+    const decodedStr = window.atob(base64);
+    return JSON.parse(decodedStr) as JwtUserClaims;
+  } catch {
+    return null;
+  }
+}
+
+function formatRoleLabel(rawRole: string): string {
+  return rawRole
+    .replace(/^ROLE_/i, "")
+    .replace(/_/g, " ")
+    .trim()
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function resolveSessionRole(params: {
+  apiRole?: string;
+  apiRoles?: string[];
+  tokenClaims?: JwtUserClaims | null;
+  organization?: string;
+}): string {
+  const candidates = [
+    params.apiRole,
+    params.apiRoles?.[0],
+    params.tokenClaims?.role,
+    params.tokenClaims?.roles?.[0],
+    params.tokenClaims?.authorities?.[0],
+  ];
+
+  for (const candidate of candidates) {
+    if (candidate && candidate.trim() && candidate.trim() !== "NOC Lead Engineer") {
+      return formatRoleLabel(candidate);
+    }
+  }
+
+  return params.organization || "";
+}
+
 interface ApiResponseSessionData {
   token?: string;
   data?: {
     token?: string;
     accessToken?: string;
-    user?: Partial<UserRecord> & { fullName?: string; orgName?: string };
+    role?: string;
+    roles?: string[];
+    user?: Partial<UserRecord> & {
+      fullName?: string;
+      orgName?: string;
+      roles?: string[];
+    };
   };
   accessToken?: string;
-  user?: Partial<UserRecord> & { fullName?: string; orgName?: string };
+  role?: string;
+  roles?: string[];
+  user?: Partial<UserRecord> & {
+    fullName?: string;
+    orgName?: string;
+    roles?: string[];
+  };
 }
 
 function parseAndStoreSession(
@@ -186,13 +260,20 @@ function parseAndStoreSession(
     data?.data?.accessToken ||
     data?.accessToken;
 
+  const tokenClaims = decodeJwtClaims(token);
+
   const rawUser =
     data?.data?.user ||
     data?.user ||
     (data?.data && typeof data.data === "object" && !Array.isArray(data.data) && "username" in data.data
       ? data.data
       : {});
-  const apiUser = rawUser as Partial<UserRecord> & { email?: string; fullName?: string; orgName?: string };
+  const apiUser = rawUser as Partial<UserRecord> & {
+    email?: string;
+    fullName?: string;
+    orgName?: string;
+    roles?: string[];
+  };
 
   const username = apiUser.username || apiUser.email || fallbackUsername;
   const fullName = apiUser.name || apiUser.fullName || fallbackUsername.split("@")[0];
@@ -208,17 +289,28 @@ function parseAndStoreSession(
           .slice(0, 2)
       : fallbackUsername.slice(0, 2).toUpperCase());
 
+  const organization =
+    apiUser.organization ||
+    apiUser.orgName ||
+    tokenClaims?.organization ||
+    tokenClaims?.orgName ||
+    fallbackOrg ||
+    "";
+
+  const role = resolveSessionRole({
+    apiRole: apiUser.role || data?.role || data?.data?.role,
+    apiRoles: apiUser.roles || data?.roles || data?.data?.roles,
+    tokenClaims,
+    organization,
+  });
+
   const session: UserSession = {
-    id: apiUser.id || `usr-${Date.now()}`,
+    id: apiUser.id || tokenClaims?.sub || `usr-${Date.now()}`,
     username,
     name: fullName,
     initials,
-    role: apiUser.role || "NOC Lead Engineer",
-    organization:
-      apiUser.organization ||
-      apiUser.orgName ||
-      fallbackOrg ||
-      "Garuda Enterprise",
+    role,
+    organization,
     status: "online",
     token,
   };
@@ -606,17 +698,19 @@ export const authService = {
       const token = responseData?.token || responseData?.data?.token;
       const apiUser = responseData?.user || responseData?.data?.user;
 
+      const organization =
+        apiUser?.organization ||
+        apiUser?.orgName ||
+        data.organization ||
+        "";
+
       const session: UserSession = {
         id: apiUser?.id || `usr-${Date.now()}`,
         username: normalizedEmail,
         name: apiUser?.name || apiUser?.fullName || data.fullName.trim(),
         initials: apiUser?.initials || initials,
-        role: apiUser?.role || data.role?.trim() || "NOC Lead Engineer",
-        organization:
-          apiUser?.organization ||
-          apiUser?.orgName ||
-          data.organization ||
-          "Garuda Enterprise",
+        role: apiUser?.role || data.role?.trim() || organization,
+        organization,
         status: "online",
         token,
       };
@@ -640,7 +734,20 @@ export const authService = {
         return cachedUserSession;
       }
       cachedRawUserStr = stored;
-      cachedUserSession = stored ? (JSON.parse(stored) as UserSession) : null;
+      if (!stored) {
+        cachedUserSession = null;
+        return null;
+      }
+      const parsed = JSON.parse(stored) as UserSession;
+      if (parsed.role === "NOC Lead Engineer") {
+        const token = sessionStorage.getItem("garuda_auth_token") || parsed.token;
+        const claims = decodeJwtClaims(token);
+        parsed.role = resolveSessionRole({
+          tokenClaims: claims,
+          organization: parsed.organization,
+        });
+      }
+      cachedUserSession = parsed;
       return cachedUserSession;
     } catch {
       cachedRawUserStr = null;
@@ -735,6 +842,80 @@ export const authService = {
     } catch (err: unknown) {
       if (err instanceof Error) throw err;
       throw new Error("Password reset failed. Please check your link or try again.");
+    }
+  },
+
+  // Change password for authenticated user (/api/v1/auth/change-password)
+  async changePassword(
+    payload: ChangePasswordPayload
+  ): Promise<{ success: boolean; message: string }> {
+    const baseUrl = getApiBaseUrl();
+    const apiRoot = baseUrl.endsWith("/api") ? baseUrl : `${baseUrl}/api`;
+    const endpoint = `${apiRoot}/v1/auth/change-password`;
+    const token =
+      typeof window !== "undefined"
+        ? sessionStorage.getItem("garuda_auth_token")
+        : null;
+
+    if (!token) {
+      throw new Error("Your session has expired. Please sign in again.");
+    }
+
+    try {
+      const res = await fetch(endpoint, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "*/*",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          currentPassword: payload.currentPassword,
+          newPassword: payload.newPassword,
+          confirmPassword: payload.confirmPassword,
+        }),
+      });
+
+      const rawText = await res.text().catch(() => "");
+      let data: { success?: boolean; message?: string; error?: string } | null = null;
+      if (rawText) {
+        try {
+          data = JSON.parse(rawText) as {
+            success?: boolean;
+            message?: string;
+            error?: string;
+          };
+        } catch {
+          data = null;
+        }
+      }
+
+      if (!res.ok || data?.success === false) {
+        const rawErr =
+          data?.message ||
+          data?.error ||
+          (!data && rawText.trim() ? rawText.trim() : "") ||
+          `Request failed with status ${res.status}`;
+        throw new Error(
+          sanitizeApiError(
+            rawErr,
+            "Failed to change password. Please verify your current password."
+          )
+        );
+      }
+
+      const successMessage =
+        data?.message ||
+        (!data && rawText.trim() ? rawText.trim() : "") ||
+        "Password changed successfully.";
+
+      return {
+        success: true,
+        message: successMessage,
+      };
+    } catch (err: unknown) {
+      if (err instanceof Error) throw err;
+      throw new Error("Failed to change password. Please check your connection.");
     }
   },
 

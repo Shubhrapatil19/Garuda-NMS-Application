@@ -11,6 +11,7 @@ import { siteService, SiteSummaryCounts } from "@/services/siteService";
 
 export default function SummaryView() {
   const [siteSummary, setSiteSummary] = useState<SiteSummaryCounts | null>(null);
+  const [siteSummaryError, setSiteSummaryError] = useState<string | null>(null);
 
   useEffect(() => {
     let isMounted = true;
@@ -18,9 +19,19 @@ export default function SummaryView() {
       void siteService
         .getSummaryCounts()
         .then((counts) => {
-          if (isMounted) setSiteSummary(counts);
+          if (isMounted) {
+            setSiteSummary(counts);
+            setSiteSummaryError(null);
+          }
         })
-        .catch(() => {});
+        .catch((err: unknown) => {
+          if (isMounted) {
+            setSiteSummary(null);
+            setSiteSummaryError(
+              err instanceof Error ? err.message : "Something went wrong"
+            );
+          }
+        });
     }, 0);
     return () => {
       isMounted = false;
@@ -28,7 +39,7 @@ export default function SummaryView() {
     };
   }, []);
 
-  const totalSites = siteSummary?.total ?? 0;
+  const totalSites = siteSummaryError ? "—" : (siteSummary?.total ?? 0);
   const onlineSites = siteSummary?.online ?? 0;
   const warningSites = siteSummary?.warning ?? 0;
   const offlineSites = siteSummary?.offline ?? 0;
@@ -58,20 +69,26 @@ export default function SummaryView() {
           icon={<Network size={18} />}
           variant="blue"
           badge={{
-            text: `${onlineSites} Online`,
-            variant: "emerald",
+            text: siteSummaryError ? "Error" : `${onlineSites} Online`,
+            variant: siteSummaryError ? "rose" : "emerald",
           }}
           footer={
-            <div className="mt-3 pt-3 border-t border-slate-100 dark:border-[#14233a] text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between">
-              <span className="flex items-center gap-1.5 font-medium">
-                <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
-                {warningSites} Warning
-              </span>
-              <span className="font-semibold text-rose-500 dark:text-rose-400 flex items-center gap-1.5">
-                <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
-                {offlineSites} Offline
-              </span>
-            </div>
+            siteSummaryError ? (
+              <div className="mt-3 pt-3 border-t border-slate-100 dark:border-[#14233a] text-xs text-rose-600 dark:text-rose-400 font-medium">
+                Something went wrong loading site counts
+              </div>
+            ) : (
+              <div className="mt-3 pt-3 border-t border-slate-100 dark:border-[#14233a] text-xs text-slate-500 dark:text-slate-400 flex items-center justify-between">
+                <span className="flex items-center gap-1.5 font-medium">
+                  <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                  {warningSites} Warning
+                </span>
+                <span className="font-semibold text-rose-500 dark:text-rose-400 flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-rose-500 animate-pulse" />
+                  {offlineSites} Offline
+                </span>
+              </div>
+            )
           }
         />
 

@@ -6,6 +6,7 @@ export interface GarudaLogoProps {
   size?: "sm" | "md" | "lg";
   showSubtitle?: boolean;
   showText?: boolean;
+  marqueeSubtitle?: boolean;
   theme?: "dark" | "light" | "auto";
   href?: string;
   className?: string;
@@ -35,6 +36,7 @@ export default function GarudaLogo({
   size = "md",
   showSubtitle = true,
   showText = true,
+  marqueeSubtitle = false,
   theme = "auto",
   href,
   className = "",
@@ -86,24 +88,37 @@ export default function GarudaLogo({
 
       {/* Brand Typography */}
       <div
-        className={`flex flex-col transition-all duration-300 overflow-hidden ${
-          showText
-            ? "max-w-55 opacity-100"
-            : "max-w-0 opacity-0 pointer-events-none"
-        }`}
+        className={`flex flex-col min-w-0 transition-all duration-300 overflow-hidden ${showText
+          ? marqueeSubtitle
+            ? "flex-1 max-w-44 opacity-100"
+            : "max-w-72 opacity-100"
+          : "max-w-0 opacity-0 pointer-events-none"
+          }`}
       >
         <span
           className={`${sizeStyles.title} font-extrabold tracking-wider whitespace-nowrap ${titleThemeClass} uppercase leading-none transition-colors duration-200`}
         >
           GARUDA <span className="text-blue-500">NMS</span>
         </span>
-        {showSubtitle && (
-          <span
-            className={`${sizeStyles.sub} whitespace-nowrap ${subtitleThemeClass} font-medium uppercase mt-0.5`}
-          >
-            NETWORK MANAGEMENT SYSTEM
-          </span>
-        )}
+        {showSubtitle &&
+          (marqueeSubtitle ? (
+            <div
+              className="w-full overflow-hidden whitespace-nowrap mt-0.5"
+              title="NETWORK MANAGEMENT SYSTEM"
+            >
+              <span
+                className={`animate-garuda-marquee ${sizeStyles.sub} ${subtitleThemeClass} font-medium uppercase`}
+              >
+                NETWORK MANAGEMENT SYSTEM
+              </span>
+            </div>
+          ) : (
+            <span
+              className={`${sizeStyles.sub} whitespace-nowrap ${subtitleThemeClass} font-medium uppercase mt-0.5`}
+            >
+              NETWORK MANAGEMENT SYSTEM
+            </span>
+          ))}
       </div>
     </div>
   );

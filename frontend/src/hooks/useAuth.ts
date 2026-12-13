@@ -32,7 +32,7 @@ function getAuthSnapshot(): UserSession | null {
       return cachedUser;
     }
     cachedRawValue = raw;
-    cachedUser = raw ? (JSON.parse(raw) as UserSession) : null;
+    cachedUser = authService.getCurrentUser();
     return cachedUser;
   } catch {
     cachedRawValue = null;
