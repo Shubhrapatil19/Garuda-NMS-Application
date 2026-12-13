@@ -6,8 +6,10 @@ __pycache__/
 *.py[cod]
 *$py.class
 *.egg-info/
+.pytest_cache/
 .venv/
 venv/
 
-# Runtime Dead-Letter Queue logs
+# Runtime Dead-Letter Queue & Disk Spool Buffers
 quarantine_dlq.jsonl
+spool_buffer.jsonl
