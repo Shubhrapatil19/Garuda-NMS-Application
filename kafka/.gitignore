@@ -1,0 +1,8 @@
+# Environment & secrets
+.env
+
+# Native Kafka binaries & runtime logs/data
+data/
+logs/
+kafka_2.13-*/
+*.tgz
