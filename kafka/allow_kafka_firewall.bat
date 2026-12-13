@@ -26,6 +26,6 @@ echo [SUCCESS] Network set to Private!
 echo ===================================================
 echo.
 echo Ask your Java developer to re-run:
-echo    Test-NetConnection ^<KAFKA_HOST_IP^> -Port 9092
+echo    Test-NetConnection 192.168.1.6 -Port 9092
 echo.
 pause

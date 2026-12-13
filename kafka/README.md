@@ -1,51 +1,71 @@
-# Garuda NMS — Apache Kafka Broker Setup (KRaft Mode)
+# Garuda NMS — Apache Kafka Streaming Backbone (KRaft Mode)
 
-Distributed streaming backbone decoupling the Python SNMP collector from the Java Core NMS backend.
+Enterprise-aligned Kafka setup decoupling the Python SNMP Collector from the Java Core NMS Backend.
 
-## Topics
-- `nms.normalized.metrics` — Periodic CPU, memory, and interface utilization metrics (partition key: `device_id`).
-- `nms.normalized.events` — Discrete state transitions and SNMP traps such as `linkDown` / `linkUp` (partition key: `device_id`).
-- `nms.raw.events` — Raw unparsed event stream.
+## Governed Topics
+
+| Topic | Partitions | Retention | Partition Key | Purpose |
+| :--- | :---: | :---: | :--- | :--- |
+| `nms.normalized.metrics` | 3 | 7 days | `device_id` | Continuous metrics (CPU %, interface utilization %, SNMP latency ms) |
+| `nms.normalized.events` | 3 | 30 days | `device_id` | Discrete state transitions & SNMP traps (`linkDown`, `linkUp`, `device_status`) |
+| `nms.raw.events` | 3 | 3 days | `device_id` | Raw audit events & smoke probes |
+| `nms.dlq.events` | 3 | 14 days | `device_id` | Dead-Letter Queue for schema-rejected / poisoned payloads |
+
+> **Why `device_id` as Partition Key?**
+> All events for a given router/switch hash to the exact same partition, guaranteeing strict chronological FIFO ordering (e.g., `linkDown` followed by `linkUp` is never reordered).
 
 ---
 
-## Option A: Run with Docker Compose (Includes Kafka Web UI)
+## Option A: Run with Docker Compose (Recommended)
 
-1. Copy `.env.example` to `.env` and set `KAFKA_HOST_IP` to the LAN IP of the Kafka machine:
+1. Configure your machine's LAN IP so remote Python/Java clients can reach the broker:
    ```bash
-   cd kafka
    cp .env.example .env
+   # Edit .env -> KAFKA_HOST_IP=<YOUR_LAN_IP>
    ```
-2. Start Kafka, auto-create topics, and launch Kafka UI:
+2. Start Kafka (KRaft), initialize governed topics, and launch Kafka Web UI:
    ```bash
    docker compose up -d
    ```
-3. Access **Kafka UI** at `http://<KAFKA_HOST_IP>:8080`.
+3. Verify cluster & topics:
+   ```bash
+   python verify_kafka.py <YOUR_LAN_IP>:9092
+   ```
+4. Open Kafka Web UI at `http://<YOUR_LAN_IP>:8080`.
 
 ---
 
-## Option B: Run Native Apache Kafka 4.x on Windows (Without Docker)
+## Option B: Run Native Apache Kafka 4.x on Windows
 
-1. Install **OpenJDK 17** (or higher).
-2. Download Apache Kafka 4.x (`kafka_2.13-4.4.0.tgz`) and extract it.
-3. Update `config/server.properties` using `server.properties.example` (set `advertised.listeners=PLAINTEXT://<KAFKA_HOST_IP>:9092,CONTROLLER://localhost:9093`).
-4. Format KRaft storage (first run only):
+1. Install **OpenJDK 17+**.
+2. Extract Apache Kafka 4.x (`kafka_2.13-4.4.0.tgz`).
+3. Configure `config/server.properties` using `server.properties.example` (`advertised.listeners=PLAINTEXT://<YOUR_LAN_IP>:9092,CONTROLLER://localhost:9093`).
+4. Format KRaft storage (once):
    ```powershell
    $CLUSTER_ID = .\bin\windows\kafka-storage.bat random-uuid
    .\bin\windows\kafka-storage.bat format -t $CLUSTER_ID -c .\config\server.properties --standalone
    ```
-5. Start the broker:
+5. Start the broker and initialize topics:
    ```powershell
    .\bin\windows\kafka-server-start.bat .\config\server.properties
+   .\init_topics.bat <YOUR_LAN_IP>:9092
    ```
-6. If connecting across Windows laptops on the same LAN/Wi-Fi, run `allow_kafka_firewall.bat` **as Administrator** to open TCP port `9092` (and UDP `162` for SNMP traps).
+6. Open Windows Firewall for LAN access by running `allow_kafka_firewall.bat` **as Administrator**.
 
 ---
 
-## Java Spring Boot Consumer Configuration
+## Production Scaling Notes
+The included compose and properties templates default to `replication-factor=1` and `min.insync.replicas=1` for single-host development. For a multi-node production cluster (3+ brokers):
+- Set `KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR=3`
+- Set `KAFKA_DEFAULT_REPLICATION_FACTOR=3` and `KAFKA_MIN_INSYNC_REPLICAS=2`
+- Create topics with `--replication-factor 3 --config min.insync.replicas=2`
+- Enable SASL_SSL / mTLS authentication between collectors, brokers, and Java consumers.
 
+---
+
+## Java Spring Boot Consumer Config
 ```properties
-spring.kafka.bootstrap-servers=<KAFKA_HOST_IP>:9092
+spring.kafka.bootstrap-servers=<YOUR_LAN_IP>:9092
 spring.kafka.consumer.group-id=nms-core-backend-group
 spring.kafka.consumer.auto-offset-reset=earliest
 spring.kafka.consumer.key-deserializer=org.apache.kafka.common.serialization.StringDeserializer
