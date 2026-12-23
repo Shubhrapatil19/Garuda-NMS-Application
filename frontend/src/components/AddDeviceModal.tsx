@@ -14,7 +14,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import onboardingData from "../data/onboardingDefaults.json";
-import { deviceService, ConnectionTestResult } from "@/services/deviceService";
+import { deviceService, ConnectionTestResult, isValidIpv4 } from "@/services/deviceService";
 
 export type NewDeviceData = typeof onboardingData.defaultNewDevice;
 export type WizardStep = 1 | 2 | 3 | 4;
@@ -883,6 +883,13 @@ export const AddDeviceModal: React.FC<Readonly<AddDeviceModalProps>> = ({
       return;
     }
 
+    if (!isValidIpv4(newDevice.ip)) {
+      toast.error("Validation error", {
+        description: "Please enter a valid IPv4 address (e.g. 10.200.18.5).",
+      });
+      return;
+    }
+
     setIsDiagnosticRunning(true);
     setDiagnosticError(null);
     try {
@@ -920,6 +927,12 @@ export const AddDeviceModal: React.FC<Readonly<AddDeviceModalProps>> = ({
     if (!newDevice.name.trim() || !newDevice.ip.trim()) {
       toast.error("Validation error", {
         description: "Device Name and Management IP are required.",
+      });
+      return;
+    }
+    if (!isValidIpv4(newDevice.ip)) {
+      toast.error("Validation error", {
+        description: "Invalid IPv4 address format (e.g. 10.200.18.5).",
       });
       return;
     }

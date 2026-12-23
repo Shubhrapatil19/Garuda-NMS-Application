@@ -35,20 +35,5 @@
     "enableBgpDiscovery": true,
     "enableSensors": true,
     "serialNumber": "FG600ETK190-DEL"
-  },
-  "mockImportedDevice": {
-    "name": "Imported-Edge-Switch",
-    "hostname": "sw-import.blr.garuda.io",
-    "ip": "10.24.9.11",
-    "port": 161,
-    "vendor": "Arista",
-    "model": "7050SX3",
-    "type": "L3 Switch",
-    "site": "Bengaluru Hub",
-    "status": "online",
-    "protocol": "SNMP v3",
-    "uptime": "100.0%",
-    "latency": "14 ms",
-    "lastSeen": "Just now"
   }
 }

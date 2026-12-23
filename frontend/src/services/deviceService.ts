@@ -141,6 +141,30 @@ const STATUS_LABEL_MAP: Record<string, string> = {
   maintenance: "Maintenance",
 };
 
+const POLLING_METHOD_LABEL_MAP: Record<string, string> = {
+  snmp: "SNMP",
+  api: "API",
+  "rest api": "REST API",
+  syslog: "Syslog",
+  push: "Push",
+  pull: "Pull",
+};
+
+const IPV4_REGEX =
+  /^((25[0-5]|(2[0-4]|1\d|[1-9]|)\d)(\.(?!$)|$)){4}$/;
+
+export function isValidIpv4(ip: string): boolean {
+  return IPV4_REGEX.test(ip.trim());
+}
+
+function sanitizeSecretInput(value: string | undefined, fallback: string): string {
+  const trimmed = value?.trim() || "";
+  if (!trimmed || /^•+$/.test(trimmed)) {
+    return fallback;
+  }
+  return trimmed;
+}
+
 function mapFilterParam(value: string | undefined, map: Record<string, string>): string | undefined {
   if (!value) return undefined;
   const trimmed = value.trim();
@@ -305,7 +329,10 @@ export const deviceService = {
    * Fetch filtered device inventory
    * GET /api/v1/devices
    */
-  async getDevices(params: FetchDevicesParams = {}): Promise<NetworkDevice[]> {
+  async getDevices(
+    params: FetchDevicesParams = {},
+    options: { forceRefresh?: boolean } = {}
+  ): Promise<NetworkDevice[]> {
     const query = new URLSearchParams();
     if (params.search?.trim()) query.set("search", params.search.trim());
 
@@ -318,11 +345,14 @@ export const deviceService = {
     const status = mapFilterParam(params.status, STATUS_LABEL_MAP);
     if (status) query.set("status", status);
 
-    if (params.pollingMethod && params.pollingMethod !== "all" && params.pollingMethod !== "All") {
-      query.set("pollingMethod", params.pollingMethod);
-    }
-    if (params.location && params.location !== "all" && params.location !== "All") {
-      query.set("location", params.location);
+    const pollingMethod = mapFilterParam(
+      params.pollingMethod,
+      POLLING_METHOD_LABEL_MAP
+    );
+    if (pollingMethod) query.set("pollingMethod", pollingMethod);
+
+    if (params.location && params.location.trim() && params.location.trim().toLowerCase() !== "all") {
+      query.set("location", params.location.trim());
     }
 
     const queryString = query.toString();
@@ -330,6 +360,7 @@ export const deviceService = {
 
     const res = await apiRequest<unknown>(endpoint, {
       method: "GET",
+      forceRefresh: options.forceRefresh,
     });
 
     return extractDevicesList(res);
@@ -339,9 +370,13 @@ export const deviceService = {
    * Get device profile by ID
    * GET /api/v1/devices/{id}
    */
-  async getDeviceById(id: string): Promise<DeviceDetailProfile> {
+  async getDeviceById(
+    id: string,
+    options: { forceRefresh?: boolean } = { forceRefresh: true }
+  ): Promise<DeviceDetailProfile> {
     const res = await apiRequest<unknown>(`/api/v1/devices/${encodeURIComponent(id)}`, {
       method: "GET",
+      forceRefresh: options.forceRefresh ?? true,
     });
     return extractDataObject<DeviceDetailProfile>(res);
   },
@@ -353,36 +388,61 @@ export const deviceService = {
   async createDevice(payload: CreateDevicePayload): Promise<NetworkDevice> {
     const organizationId = await resolveOrganizationId(payload.organizationId);
 
+    const slug = payload.name
+      .trim()
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "");
     const sanitizedHostname =
-      payload.hostname?.trim() ||
-      `${payload.name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-")}.garuda.io`;
+      payload.hostname?.trim() || `${slug || `device-${Date.now()}`}.garuda.io`;
+
+    const parsedPort =
+      typeof payload.port === "number" && Number.isFinite(payload.port) && payload.port > 0
+        ? Math.floor(payload.port)
+        : 161;
+
+    const parsedFrequency =
+      typeof payload.pollingFrequency === "number" &&
+      Number.isFinite(payload.pollingFrequency) &&
+      payload.pollingFrequency > 0
+        ? Math.floor(payload.pollingFrequency)
+        : 60;
 
     const requestBody = {
       organizationId,
       name: payload.name.trim(),
       hostname: sanitizedHostname,
       ip: payload.ip.trim(),
-      oem: payload.oem.trim(),
-      type: payload.type.trim(),
-      location: payload.location.trim(),
-      environment: payload.environment || "Production",
+      oem: payload.oem.trim() || "Cisco",
+      type: payload.type.trim() || "Router",
+      location: payload.location.trim() || "Default Site",
+      environment: payload.environment?.trim() || "Production",
       mgmtIp: payload.mgmtIp?.trim() || payload.ip.trim(),
-      port: payload.port || 161,
-      protocol: payload.protocol || "SSH / SNMP",
-      username: payload.username || "admin",
-      authMethod: payload.authMethod || "SHA-256 + AES-256",
-      credential: payload.credential || "encrypted_secret",
-      collectionMethod: payload.collectionMethod || "SNMP",
-      snmpVersion: payload.snmpVersion || "v3",
-      snmpCommunity: payload.snmpCommunity || "public_garuda_ro",
-      snmpContext: payload.snmpContext || "Carrier-VRF-01",
-      pollingFrequency: payload.pollingFrequency || 60,
-      timeoutSec: payload.timeoutSec || 5,
-      retries: payload.retries || 3,
-      ...(payload.apiEndpoint ? { apiEndpoint: payload.apiEndpoint } : {}),
-      ...(payload.apiAuthToken ? { apiAuthToken: payload.apiAuthToken } : {}),
-      syslogFacility: payload.syslogFacility || "local7",
-      syslogPort: payload.syslogPort || 514,
+      port: parsedPort,
+      protocol: payload.protocol?.trim() || "SSH / SNMP",
+      username: payload.username?.trim() || "admin",
+      authMethod: payload.authMethod?.trim() || "SHA-256 + AES-256",
+      credential: sanitizeSecretInput(payload.credential, "encrypted_secret"),
+      collectionMethod: payload.collectionMethod?.trim() || "SNMP",
+      snmpVersion: payload.snmpVersion?.trim() || "v3",
+      snmpCommunity: sanitizeSecretInput(payload.snmpCommunity, "public_garuda_ro"),
+      snmpContext: payload.snmpContext?.trim() || "Carrier-VRF-01",
+      pollingFrequency: parsedFrequency,
+      timeoutSec:
+        typeof payload.timeoutSec === "number" && payload.timeoutSec > 0
+          ? Math.floor(payload.timeoutSec)
+          : 5,
+      retries:
+        typeof payload.retries === "number" && payload.retries >= 0
+          ? Math.floor(payload.retries)
+          : 3,
+      ...(payload.apiEndpoint?.trim() ? { apiEndpoint: payload.apiEndpoint.trim() } : {}),
+      ...(payload.apiAuthToken?.trim() ? { apiAuthToken: payload.apiAuthToken.trim() } : {}),
+      syslogFacility: payload.syslogFacility?.trim() || "local7",
+      syslogPort:
+        typeof payload.syslogPort === "number" && payload.syslogPort > 0
+          ? Math.floor(payload.syslogPort)
+          : 514,
     };
 
     const res = await apiRequest<unknown>("/api/v1/devices", {
@@ -403,9 +463,24 @@ export const deviceService = {
    * PUT /api/v1/devices/{id}
    */
   async updateDevice(id: string, payload: UpdateDevicePayload): Promise<NetworkDevice> {
+    const requestBody: UpdateDevicePayload = {
+      name: payload.name.trim(),
+      location: payload.location.trim(),
+      ...(payload.type?.trim() ? { type: payload.type.trim() } : {}),
+      ...(payload.environment?.trim() ? { environment: payload.environment.trim() } : {}),
+      ...(payload.status?.trim() ? { status: payload.status.trim() } : {}),
+      ...(payload.pollingMethod?.trim() ? { pollingMethod: payload.pollingMethod.trim() } : {}),
+      ...(payload.snmpCommunity?.trim() ? { snmpCommunity: payload.snmpCommunity.trim() } : {}),
+      ...(typeof payload.pollingFrequency === "number" &&
+      Number.isFinite(payload.pollingFrequency) &&
+      payload.pollingFrequency > 0
+        ? { pollingFrequency: Math.floor(payload.pollingFrequency) }
+        : {}),
+    };
+
     const res = await apiRequest<unknown>(`/api/v1/devices/${encodeURIComponent(id)}`, {
       method: "PUT",
-      body: JSON.stringify(payload),
+      body: JSON.stringify(requestBody),
     });
     const dataObj = extractDataObject<Record<string, unknown>>(res);
     return normalizeDevice(dataObj);
@@ -426,13 +501,18 @@ export const deviceService = {
    * POST /api/v1/devices/test-connection
    */
   async testConnection(payload: TestConnectionPayload): Promise<ConnectionTestResult> {
+    const parsedPort =
+      typeof payload.port === "number" && Number.isFinite(payload.port) && payload.port > 0
+        ? Math.floor(payload.port)
+        : 161;
+
     const res = await apiRequest<unknown>("/api/v1/devices/test-connection", {
       method: "POST",
       body: JSON.stringify({
         ip: payload.ip.trim(),
-        port: payload.port || 161,
-        protocol: payload.protocol || "SSH / SNMP",
-        oem: payload.oem || "Cisco",
+        port: parsedPort,
+        protocol: payload.protocol?.trim() || "SSH / SNMP",
+        oem: payload.oem?.trim() || "Cisco",
       }),
     });
 
