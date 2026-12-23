@@ -461,7 +461,11 @@ function SignupVerificationCodeField({
         <label htmlFor="signup-verification-code" className="block text-[11px] sm:text-xs font-medium text-slate-300">
           Verification Code
         </label>
-        {codeSent ? (
+        {isVerificationCodeValid ? (
+          <span className="text-[10px] text-emerald-400 font-medium flex items-center gap-1">
+            <Check className="w-3 h-3" /> Verification code verified
+          </span>
+        ) : codeSent ? (
           <span className="text-[10px] text-emerald-400 font-medium flex items-center gap-1">
             <Check className="w-3 h-3" /> Code sent to email
           </span>
@@ -514,13 +518,6 @@ function SignupVerificationCodeField({
           <span>{fieldErrors.verificationCode}</span>
         </p>
       )}
-
-      {isVerificationCodeValid && (
-        <p className="mt-1 text-[11px] text-emerald-400 flex items-center gap-1">
-          <Check className="w-3 h-3 shrink-0" />
-          <span>Verification code verified</span>
-        </p>
-      )}
     </div>
   );
 }
@@ -543,7 +540,7 @@ function SignupTermsAndSubmit({
             onChange={(e) => {
               const checked = e.target.checked;
               handleFieldChange("agreedToTerms", checked);
-              handleFieldBlur("agreedToTerms");
+              handleFieldBlur("agreedToTerms", checked);
             }}
             className="mt-0.5 w-3.5 h-3.5 rounded bg-[#091528] border-[#182a47] text-blue-500 focus:ring-0 focus:ring-offset-0 cursor-pointer"
           />

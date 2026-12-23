@@ -391,20 +391,16 @@ export const Sidebar: React.FC<Readonly<SidebarProps>> = ({
             }
           >
             <div className="flex items-center gap-3 min-w-0 overflow-hidden">
-              {/* Avatar Circle with Online Status */}
+              {/* Avatar Circle */}
               <div className="relative shrink-0">
                 <div
-                  className={`w-10 h-10 rounded-full flex items-center justify-center text-sm font-bold tracking-tight shadow-xs border transition-colors ${isAdmin
+                  className={`w-10 h-10 rounded-xl flex items-center justify-center text-sm font-bold tracking-tight shadow-xs border transition-colors ${isAdmin
                     ? "bg-indigo-100 text-indigo-700 dark:bg-indigo-950/70 dark:text-indigo-300 border-indigo-300 dark:border-indigo-600/40"
                     : "bg-blue-100 text-blue-700 dark:bg-[#0c1f3c] dark:text-white border-blue-200 dark:border-blue-500/30"
                     }`}
                 >
                   {user?.initials || (user?.name ? user.name.slice(0, 2).toUpperCase() : "U")}
                 </div>
-                <span
-                  className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#071120]"
-                  title="Online"
-                />
               </div>
 
               {/* Name and Role with smooth collapse transition */}

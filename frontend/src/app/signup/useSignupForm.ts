@@ -46,7 +46,7 @@ export interface UseSignupFormReturn {
   resendTimer: number;
   strength: PasswordStrength;
   handleFieldChange: (field: keyof SignupFormData, val: string | boolean) => void;
-  handleFieldBlur: (field: keyof SignupFormData) => void;
+  handleFieldBlur: (field: keyof SignupFormData, overrideVal?: string | boolean) => void;
   handleSendCode: () => Promise<void>;
   handleSubmit: (e: React.SyntheticEvent<HTMLFormElement>) => Promise<void>;
 }
@@ -84,9 +84,14 @@ export function useSignupForm(): UseSignupFormReturn {
     }
   };
 
-  const handleFieldBlur = (field: keyof SignupFormData) => {
+  const handleFieldBlur = (
+    field: keyof SignupFormData,
+    overrideVal?: string | boolean
+  ) => {
     setTouched((prev) => ({ ...prev, [field]: true }));
-    const err = validateField(field, formData[field], formData.password, codeSent);
+    const valueToValidate =
+      overrideVal !== undefined ? overrideVal : formData[field];
+    const err = validateField(field, valueToValidate, formData.password, codeSent);
     setFieldErrors((prev) => ({ ...prev, [field]: err }));
   };
 

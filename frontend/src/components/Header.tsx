@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect } from "react";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname } from "next/navigation";
 import {
   Search,
   RotateCw,
@@ -11,7 +11,6 @@ import {
   ChevronDown,
   Building,
   X,
-  Menu,
   Sun,
   Moon,
   KeyRound,
@@ -76,11 +75,13 @@ export const Header: React.FC<HeaderProps> = ({
   onToggleMobileSidebar,
 }) => {
   const router = useRouter();
+  const pathname = usePathname();
   const displayRole =
     user?.role && user.role !== "NOC Lead Engineer"
       ? user.role
       : user?.organization || "";
   const [userMenuOpen, setUserMenuOpen] = useState(false);
+  const [mobileSearchOpen, setMobileSearchOpen] = useState(false);
   const [changePasswordOpen, setChangePasswordOpen] = useState(false);
   const [forgotPasswordOpen, setForgotPasswordOpen] = useState(false);
   const userMenuRef = useRef<HTMLDivElement>(null);
@@ -146,40 +147,53 @@ export const Header: React.FC<HeaderProps> = ({
 
   return (
     <header
-      className={`h-17 shrink-0 px-4 sm:px-6 lg:px-8 bg-white dark:bg-[#081220] border-b border-slate-200/80 dark:border-[#14233a] flex items-center justify-between gap-3 sm:gap-4 sticky top-0 z-20 shadow-xs transition-colors ${className}`}
+      className={`relative h-16 sm:h-17 shrink-0 px-3 sm:px-6 lg:px-8 bg-white dark:bg-[#081220] border-b border-slate-200/80 dark:border-[#14233a] flex items-center justify-between gap-2 sm:gap-4 sticky top-0 z-20 shadow-xs transition-colors ${className}`}
     >
-      {/* ─── Left Section: Mobile Menu Toggle, Title & Engine Status Chip ─── */}
-      <div className="flex items-center gap-2.5 sm:gap-4 min-w-0 pl-1 lg:pl-3">
+      {/* ─── Left Section: Mobile Menu Toggle & Title ─── */}
+      <div className="flex items-center gap-2.5 sm:gap-4 flex-1 min-w-0 lg:pl-3">
         {onToggleMobileSidebar && (
           <button
             type="button"
             onClick={onToggleMobileSidebar}
-            className="lg:hidden p-2 -ml-1 rounded-xl text-slate-700 dark:text-slate-200 hover:text-slate-900 dark:hover:text-white hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+            className="lg:hidden relative w-9 h-9 rounded-xl border border-slate-200/90 dark:border-[#1a283c] bg-slate-50/90 dark:bg-[#091322] hover:bg-blue-50/80 dark:hover:bg-[#0e1d33] hover:border-blue-300 dark:hover:border-blue-500/40 text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-sky-400 shadow-xs active:scale-95 transition-all duration-200 flex items-center justify-center cursor-pointer shrink-0 group focus:outline-none focus:ring-2 focus:ring-blue-500/20"
             title="Open navigation menu"
             aria-label="Open navigation menu"
           >
-            <Menu className="w-5 h-5" />
+            <span className="flex flex-col items-start justify-center gap-1 w-4" aria-hidden="true">
+              <span className="h-[1.75px] w-4 rounded-full bg-current transition-all duration-200" />
+              <span className="h-[1.75px] w-2.5 group-hover:w-4 rounded-full bg-blue-600 dark:bg-sky-400 transition-all duration-200" />
+              <span className="h-[1.75px] w-3.5 group-hover:w-4 rounded-full bg-current transition-all duration-200" />
+            </span>
           </button>
         )}
 
-        <h2 className="text-[17px] sm:text-[18px] font-bold text-slate-900 dark:text-white tracking-tight truncate">
+        <h2 className="text-[15px] sm:text-[18px] font-bold text-slate-900 dark:text-white tracking-tight truncate">
           {title}
         </h2>
-
-        
       </div>
 
       {/* ─── Right Section: Search, Sync, Notification, User Profile ─── */}
-      <div className="flex items-center gap-2 sm:gap-3 shrink-0">
-        {/* Search Bar */}
-        <div className="relative flex items-center">
-          <Search className="absolute left-2.5 sm:left-3 top-1/2 -translate-y-1/2 text-slate-400 w-3.5 h-3.5 pointer-events-none" />
+      <div className="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
+        {/* Mobile Search Icon Trigger (< sm) */}
+        <button
+          type="button"
+          onClick={() => setMobileSearchOpen(true)}
+          className="sm:hidden w-9 h-9 rounded-xl border border-slate-200/90 dark:border-[#1a283c] bg-white dark:bg-[#091322] hover:bg-slate-50 dark:hover:bg-[#0e1d33] text-slate-600 dark:text-slate-300 shadow-xs active:scale-95 transition-all flex items-center justify-center cursor-pointer shrink-0"
+          title="Search"
+          aria-label="Open search"
+        >
+          <Search className="w-4 h-4" />
+        </button>
+
+        {/* Desktop & Tablet Search Bar (sm+) */}
+        <div className="relative hidden sm:flex items-center">
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 w-3.5 h-3.5 pointer-events-none" />
           <input
             type="text"
             placeholder={searchPlaceholder}
             value={searchQuery}
             onChange={(e) => onSearchChange?.(e.target.value)}
-            className={`pl-8 sm:pl-9 py-2 rounded-xl bg-slate-50 dark:bg-[#060b13] border border-slate-200/90 dark:border-[#1a283c] text-xs text-slate-700 dark:text-slate-200 placeholder-slate-400 outline-none w-28 sm:w-36 md:w-44 lg:w-48 xl:w-60 focus:w-40 sm:focus:w-52 md:focus:w-64 focus:bg-white dark:focus:bg-[#070e1a] focus:border-blue-500 transition-all duration-200 ${searchQuery ? "pr-7 sm:pr-8" : "pr-2.5 sm:pr-3.5"
+            className={`pl-9 py-2 rounded-xl bg-slate-50 dark:bg-[#060b13] border border-slate-200/90 dark:border-[#1a283c] text-xs text-slate-700 dark:text-slate-200 placeholder-slate-400 outline-none sm:w-40 md:w-48 lg:w-52 xl:w-60 focus:sm:w-52 focus:md:w-64 focus:bg-white dark:focus:bg-[#070e1a] focus:border-blue-500 transition-all duration-200 ${searchQuery ? "pr-8" : "pr-3.5"
               }`}
           />
           {searchQuery && (
@@ -198,33 +212,52 @@ export const Header: React.FC<HeaderProps> = ({
         {/* Manual Sync Trigger */}
         {onSync && (
           <button
+            type="button"
             onClick={onSync}
             disabled={isSyncing}
-            className="inline-flex items-center gap-2 px-3 py-2 rounded-xl border border-slate-200 dark:border-[#1a283c] bg-white dark:bg-[#091322] hover:bg-slate-50 dark:hover:bg-[#0e1d33] text-slate-700 dark:text-slate-200 text-xs font-semibold shadow-xs active:scale-95 transition-all cursor-pointer disabled:opacity-60"
-            title={lastSyncTime ? `Last synced: ${lastSyncTime}` : "Sync data"}
+            className={`group relative inline-flex items-center justify-center sm:justify-start gap-2 w-9 h-9 sm:w-auto sm:pl-2 sm:pr-3 sm:py-1.5 rounded-xl border text-xs font-semibold transition-all duration-200 active:scale-95 shrink-0 ${
+              isSyncing
+                ? "border-blue-300 dark:border-blue-500/50 bg-blue-50/90 dark:bg-blue-950/45 text-blue-700 dark:text-sky-300 shadow-[0_0_12px_rgba(59,130,246,0.16)] cursor-wait"
+                : "border-slate-200/90 dark:border-[#1a283c] bg-white dark:bg-[#091322] hover:bg-blue-50/70 dark:hover:bg-blue-950/35 hover:border-blue-300/90 dark:hover:border-blue-500/40 text-slate-700 dark:text-slate-200 hover:text-blue-700 dark:hover:text-sky-300 shadow-xs hover:shadow-[0_2px_10px_rgba(37,99,235,0.1)] cursor-pointer"
+            }`}
+            title={lastSyncTime ? `Last synced: ${lastSyncTime}` : "Sync telemetry"}
+            aria-label={isSyncing ? "Syncing telemetry" : "Sync telemetry"}
           >
-            <RotateCw
-              className={`w-3.5 h-3.5 text-slate-500 dark:text-slate-400 ${isSyncing ? "animate-spin text-blue-600" : ""
+            <span
+              className={`w-5 h-5 rounded-lg flex items-center justify-center transition-colors duration-200 shrink-0 ${
+                isSyncing
+                  ? "bg-blue-100 dark:bg-blue-500/25 text-blue-600 dark:text-sky-400"
+                  : "bg-slate-100 dark:bg-slate-800/90 group-hover:bg-blue-100/90 dark:group-hover:bg-blue-500/20 text-slate-600 dark:text-slate-300 group-hover:text-blue-600 dark:group-hover:text-sky-400"
+              }`}
+              aria-hidden="true"
+            >
+              <RotateCw
+                className={`w-3.5 h-3.5 transition-transform duration-500 ease-out ${
+                  isSyncing ? "animate-spin" : "group-hover:rotate-180"
                 }`}
-            />
-            <span className="hidden sm:inline">Sync</span>
+              />
+            </span>
+            <span className="hidden sm:inline tracking-tight">
+              {isSyncing ? "Syncing..." : "Sync"}
+            </span>
           </button>
         )}
 
         {/* Notification Bell */}
         <button
+          type="button"
           onClick={() => {
             if (onNotificationClick) {
               onNotificationClick();
-            } else {
+            } else if (pathname !== "/alert-engine") {
               router.push("/alert-engine");
             }
           }}
-          className="relative p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 dark:text-slate-400 dark:hover:text-slate-100 dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+          className="group relative w-9 h-9 rounded-xl border border-slate-200/90 dark:border-[#1a283c] bg-white dark:bg-[#091322] hover:bg-blue-50/70 dark:hover:bg-blue-950/35 hover:border-blue-300/90 dark:hover:border-blue-500/40 text-slate-600 dark:text-slate-300 hover:text-blue-600 dark:hover:text-sky-400 shadow-xs hover:shadow-[0_2px_10px_rgba(37,99,235,0.1)] active:scale-95 transition-all duration-200 flex items-center justify-center cursor-pointer shrink-0"
           title="Alert Engine & Incident Triage"
           aria-label="Alert Engine & Incident Triage"
         >
-          <Bell className="w-4 h-4" />
+          <Bell className="w-4 h-4 origin-top animate-bell-ring transition-colors duration-200" />
           {notificationCount > 0 && (
             <span className="absolute top-1.5 right-1.5 w-2 h-2 rounded-full bg-rose-500 ring-2 ring-white dark:ring-[#081220]" />
           )}
@@ -234,38 +267,43 @@ export const Header: React.FC<HeaderProps> = ({
         <button
           type="button"
           onClick={toggleTheme}
-          className="p-2 rounded-xl text-slate-500 hover:text-slate-800 hover:bg-slate-100 dark:text-slate-300 dark:hover:text-white dark:hover:bg-slate-800 transition-colors cursor-pointer shrink-0"
+          className="group relative w-9 h-9 rounded-xl border border-slate-200/90 dark:border-[#1a283c] bg-white dark:bg-[#091322] hover:bg-amber-50/80 dark:hover:bg-indigo-950/40 hover:border-amber-300/80 dark:hover:border-indigo-500/40 shadow-xs hover:shadow-[0_2px_10px_rgba(245,158,11,0.12)] dark:hover:shadow-[0_2px_10px_rgba(99,102,241,0.16)] active:scale-95 transition-all duration-200 flex items-center justify-center overflow-hidden cursor-pointer shrink-0"
           title={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
           aria-label={theme === "dark" ? "Switch to Light Mode" : "Switch to Dark Mode"}
         >
-          {theme === "dark" ? (
-            <Sun className="w-4 h-4 text-amber-400 hover:rotate-45 transition-transform" />
-          ) : (
-            <Moon className="w-4 h-4 text-slate-600 hover:-rotate-12 transition-transform" />
-          )}
+          <Sun
+            className={`absolute w-4 h-4 text-amber-500 dark:text-amber-400 transition-all duration-300 ease-out ${
+              theme === "dark"
+                ? "opacity-100 rotate-0 scale-100 group-hover:rotate-45"
+                : "opacity-0 rotate-90 scale-50 pointer-events-none"
+            }`}
+          />
+          <Moon
+            className={`absolute w-4 h-4 text-slate-600 group-hover:text-indigo-600 dark:text-slate-300 transition-all duration-300 ease-out ${
+              theme === "dark"
+                ? "opacity-0 -rotate-90 scale-50 pointer-events-none"
+                : "opacity-100 rotate-0 scale-100 group-hover:-rotate-12"
+            }`}
+          />
         </button>
 
         {/* Vertical Divider */}
-        <div className="h-6 w-px bg-slate-200 dark:bg-slate-700 shrink-0 mx-0.5" />
+        <div className="hidden sm:block h-6 w-px bg-slate-200 dark:bg-slate-700 shrink-0 mx-0.5" />
 
         {/* ─── User Profile Icon & Dropdown (Right of notification icon) ─── */}
         <div className="relative" ref={userMenuRef}>
           <button
             onClick={() => setUserMenuOpen((prev) => !prev)}
-            className="flex items-center gap-2.5 p-1 rounded-xl hover:bg-slate-100/80 dark:hover:bg-slate-800/60 transition-all duration-150 cursor-pointer group focus:outline-none focus:ring-2 focus:ring-blue-500/20"
+            className="flex items-center gap-2 sm:p-1 rounded-xl hover:bg-slate-100/80 dark:hover:bg-slate-800/60 transition-all duration-150 cursor-pointer group focus:outline-none focus:ring-2 focus:ring-blue-500/20"
             title={user?.name ? `${user.name}${displayRole ? ` (${displayRole})` : ""}` : "User profile"}
             aria-expanded={userMenuOpen}
             aria-haspopup="true"
           >
-            {/* Avatar Circle with Online Status (matches sidebar footer style) */}
+            {/* Avatar Circle */}
             <div className="relative shrink-0">
-              <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-full bg-[#18181b] text-white flex items-center justify-center text-xs sm:text-sm font-bold tracking-tight shadow-xs border border-slate-200/50 dark:border-slate-700 group-hover:scale-105 transition-transform duration-200">
+              <div className="w-9 h-9 rounded-xl bg-linear-to-br from-slate-800 to-slate-950 dark:from-[#122645] dark:to-[#0a1628] text-white flex items-center justify-center text-xs sm:text-sm font-bold tracking-tight shadow-xs ring-1 ring-slate-300/70 dark:ring-slate-700/80 group-hover:ring-blue-500/60 group-hover:scale-105 transition-all duration-200">
                 {user?.initials || (user?.name ? user.name.slice(0, 2).toUpperCase() : "U")}
               </div>
-              <span
-                className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900"
-                title="Online"
-              />
             </div>
 
             {/* Optional User Details for Desktop */}
@@ -298,10 +336,9 @@ export const Header: React.FC<HeaderProps> = ({
               <div className="p-3 bg-slate-50 dark:bg-[#08101d] rounded-xl border border-slate-100 dark:border-[#162338] mb-2">
                 <div className="flex items-center gap-3">
                   <div className="relative shrink-0">
-                    <div className="w-10 h-10 rounded-full bg-[#18181b] text-white flex items-center justify-center text-sm font-bold tracking-tight shadow-xs">
+                    <div className="w-10 h-10 rounded-xl bg-linear-to-br from-slate-800 to-slate-950 dark:from-[#122645] dark:to-[#0a1628] text-white flex items-center justify-center text-sm font-bold tracking-tight shadow-xs ring-1 ring-slate-300/70 dark:ring-slate-700/80">
                       {user?.initials || (user?.name ? user.name.slice(0, 2).toUpperCase() : "U")}
                     </div>
-                    <span className="absolute bottom-0 right-0 w-2.5 h-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-slate-900" />
                   </div>
                   <div className="min-w-0 flex-1">
                     <p className="font-bold text-slate-900 dark:text-white text-sm truncate">
@@ -374,6 +411,41 @@ export const Header: React.FC<HeaderProps> = ({
             </div>
         </div>
       </div>
+
+      {/* Mobile Expandable Search Overlay (< sm) */}
+      {mobileSearchOpen && (
+        <div className="sm:hidden absolute inset-0 z-30 bg-white dark:bg-[#081220] px-3 flex items-center gap-2 animate-fade-in">
+          <div className="relative flex-1 flex items-center">
+            <Search className="absolute left-3 text-slate-400 w-4 h-4 pointer-events-none" />
+            <input
+              type="text"
+              autoFocus
+              placeholder={searchPlaceholder}
+              value={searchQuery}
+              onChange={(e) => onSearchChange?.(e.target.value)}
+              className="w-full pl-9 pr-8 py-2 rounded-xl bg-slate-50 dark:bg-[#060b13] border border-slate-200 dark:border-[#1a283c] text-xs text-slate-700 dark:text-slate-200 placeholder-slate-400 outline-none focus:border-blue-500"
+            />
+            {searchQuery && (
+              <button
+                type="button"
+                onClick={() => onSearchChange?.("")}
+                className="absolute right-2.5 text-slate-400 hover:text-slate-600 p-0.5 rounded-full cursor-pointer"
+                aria-label="Clear search"
+              >
+                <X className="w-3.5 h-3.5" />
+              </button>
+            )}
+          </div>
+          <button
+            type="button"
+            onClick={() => setMobileSearchOpen(false)}
+            className="w-9 h-9 rounded-xl border border-slate-200 dark:border-[#1a283c] bg-slate-50 dark:bg-[#091322] text-slate-600 dark:text-slate-300 flex items-center justify-center shrink-0 cursor-pointer"
+            aria-label="Close search"
+          >
+            <X className="w-4 h-4" />
+          </button>
+        </div>
+      )}
 
       {/* Change Password Modal */}
       <ChangePasswordModal

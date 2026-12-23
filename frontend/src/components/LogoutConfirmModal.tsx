@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { LogOut, X, Loader2 } from "lucide-react";
 
 export interface LogoutConfirmModalProps {
@@ -18,24 +19,30 @@ export const LogoutConfirmModal: React.FC<Readonly<LogoutConfirmModalProps>> = (
   const [isVisible, setIsVisible] = useState(isOpen);
   const [isLoggingOut, setIsLoggingOut] = useState(false);
 
-  // Smooth enter and exit animation lifecycle
+  // Staged enter and exit animation lifecycle matching ChangePasswordModal & AlertActionConfirmModal
   useEffect(() => {
-    let timer: NodeJS.Timeout;
+    let renderTimer: NodeJS.Timeout;
+    let visibleTimer: NodeJS.Timeout;
 
     if (isOpen) {
-      timer = setTimeout(() => {
+      renderTimer = setTimeout(() => {
         setIsRendered(true);
-        setIsVisible(true);
+        visibleTimer = setTimeout(() => {
+          setIsVisible(true);
+        }, 30);
       }, 0);
     } else {
-      timer = setTimeout(() => {
+      visibleTimer = setTimeout(() => {
         setIsVisible(false);
+      }, 0);
+      renderTimer = setTimeout(() => {
         setIsRendered(false);
-      }, 240);
+      }, 280);
     }
 
     return () => {
-      if (timer) clearTimeout(timer);
+      clearTimeout(renderTimer);
+      clearTimeout(visibleTimer);
     };
   }, [isOpen]);
 
@@ -44,7 +51,7 @@ export const LogoutConfirmModal: React.FC<Readonly<LogoutConfirmModalProps>> = (
     setIsVisible(false);
     setTimeout(() => {
       onClose();
-    }, 240);
+    }, 280);
   }, [isLoggingOut, onClose]);
 
   useEffect(() => {
@@ -70,13 +77,14 @@ export const LogoutConfirmModal: React.FC<Readonly<LogoutConfirmModalProps>> = (
     }
   };
 
-  if (!isRendered) return null;
+  if (typeof document === "undefined" || !isRendered) return null;
 
-  return (
+  return createPortal(
     <div
+      role="dialog"
       aria-modal="true"
       aria-labelledby="logout-dialog-title"
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 sm:p-6 select-none"
+      className="fixed inset-0 z-99999 flex items-center justify-center p-4 sm:p-6 select-none overflow-hidden"
     >
       {/* Backdrop with smooth blur and fade */}
       <button
@@ -84,17 +92,20 @@ export const LogoutConfirmModal: React.FC<Readonly<LogoutConfirmModalProps>> = (
         aria-label="Close logout modal backdrop"
         tabIndex={-1}
         onClick={handleClose}
-        className={`fixed inset-0 bg-slate-900/50 dark:bg-[#020611]/75 transition-all duration-240 ease-out cursor-pointer border-0 p-0 ${
-          isVisible ? "opacity-100 backdrop-blur-xs" : "opacity-0 backdrop-blur-none"
+        className={`fixed inset-0 bg-slate-950/65 dark:bg-black/80 transition-all duration-300 ease-out cursor-pointer border-0 p-0 ${
+          isVisible
+            ? "opacity-100 backdrop-blur-md"
+            : "opacity-0 backdrop-blur-none pointer-events-none"
         }`}
       />
 
       {/* Spacious, Premium Modal Card (White in light theme, dark in dark theme) */}
       <div
-        className={`relative w-full max-w-120 rounded-3xl bg-white dark:bg-[#081426] border border-slate-200/90 dark:border-[#1a2e4d] shadow-2xl dark:shadow-[0_25px_70px_-10px_rgba(0,0,0,0.85),0_0_40px_rgba(244,63,94,0.08)] p-6 sm:p-8 text-slate-800 dark:text-slate-200 z-10 transition-all duration-240 ease-out transform ${
+        onClick={(e) => e.stopPropagation()}
+        className={`relative w-full max-w-120 rounded-3xl bg-white dark:bg-[#081426] border border-slate-200/90 dark:border-[#1a2e4d] shadow-2xl dark:shadow-[0_25px_70px_-10px_rgba(0,0,0,0.85),0_0_40px_rgba(244,63,94,0.08)] p-6 sm:p-8 text-slate-800 dark:text-slate-200 z-10 transition-all duration-300 ease-[cubic-bezier(0.16,1,0.3,1)] transform ${
           isVisible
             ? "opacity-100 scale-100 translate-y-0"
-            : "opacity-0 scale-95 translate-y-3"
+            : "opacity-0 scale-95 translate-y-3 pointer-events-none"
         }`}
       >
         {/* Top Close "X" Button */}
@@ -156,7 +167,8 @@ export const LogoutConfirmModal: React.FC<Readonly<LogoutConfirmModalProps>> = (
           </button>
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 };
 
