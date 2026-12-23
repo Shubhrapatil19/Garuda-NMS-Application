@@ -13,7 +13,7 @@ import {
 export interface DeviceDetailModalProps {
   deviceId: string | null;
   onClose: () => void;
-  onUpdated: (updated: NetworkDevice) => void;
+  onUpdated: (updated: NetworkDevice) => Promise<void> | void;
 }
 
 export const DeviceDetailModal: React.FC<Readonly<DeviceDetailModalProps>> = ({
@@ -36,10 +36,11 @@ export const DeviceDetailModal: React.FC<Readonly<DeviceDetailModalProps>> = ({
   const [pollingFrequency, setPollingFrequency] = useState("60");
 
   const fetchDetail = async (id: string) => {
+    setProfile(null);
     setIsLoading(true);
     setError(null);
     try {
-      const detail = await deviceService.getDeviceById(id);
+      const detail = await deviceService.getDeviceById(id, { forceRefresh: true });
       setProfile(detail);
       setName(detail.name || "");
       setType(detail.type || "Router");
@@ -110,7 +111,7 @@ export const DeviceDetailModal: React.FC<Readonly<DeviceDetailModalProps>> = ({
       toast.success("Device Updated", {
         description: `${updated.name} parameters updated successfully.`,
       });
-      onUpdated(updated);
+      await onUpdated(updated);
       onClose();
     } catch (err: unknown) {
       const msg =
