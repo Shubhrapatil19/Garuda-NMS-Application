@@ -1,11 +1,10 @@
 "use client";
 
-import React, { useState, useEffect, useCallback } from "react";
+import React, { useState, useEffect } from "react";
 import { usePathname, useRouter } from "next/navigation";
 import { authService } from "@/services/authService";
 import { useAuth } from "@/hooks/useAuth";
 import { dashboardService } from "@/services/dashboardService";
-import { alertService } from "@/services/alertService";
 import { clearApiCache } from "@/services/apiClient";
 import Sidebar from "@/components/Sidebar";
 import Header from "@/components/Header";
@@ -18,7 +17,6 @@ interface AppShellProps {
 }
 
 const AUTH_PATHS = ["/login", "/signup", "/reset-password", "/forgot-password", "/"];
-const SEEN_ALERTS_STORAGE_KEY = "garuda_seen_alert_ids";
 
 const VALID_APP_PREFIXES = [
   "/dashboard",
@@ -51,16 +49,6 @@ export default function AppShell({ children }: AppShellProps) {
   const [isSyncing, setIsSyncing] = useState(false);
   const [lastSyncTime, setLastSyncTime] = useState("Just now");
   const [isLogoutModalOpen, setIsLogoutModalOpen] = useState(false);
-  const [activeAlertIds, setActiveAlertIds] = useState<string[]>([]);
-  const [seenAlertIds, setSeenAlertIds] = useState<string[]>(() => {
-    if (typeof window === "undefined") return [];
-    try {
-      const raw = sessionStorage.getItem(SEEN_ALERTS_STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as string[]) : [];
-    } catch {
-      return [];
-    }
-  });
 
   // Canonical URL cleanup: replace spaces with hyphens cleanly
   useEffect(() => {
@@ -80,56 +68,6 @@ export default function AppShell({ children }: AppShellProps) {
     pathname.startsWith("/signup");
 
   const isAppRoute = isValidAppRoute(pathname);
-  const isOnAlertEngine = Boolean(pathname?.startsWith("/alert-engine"));
-
-  const markAlertIdsAsSeen = useCallback((ids: string[]) => {
-    if (ids.length === 0) return;
-    setSeenAlertIds((prev) => {
-      const merged = Array.from(new Set([...prev, ...ids]));
-      if (merged.length === prev.length) return prev;
-      try {
-        sessionStorage.setItem(SEEN_ALERTS_STORAGE_KEY, JSON.stringify(merged));
-      } catch {
-        // Ignore storage write errors
-      }
-      return merged;
-    });
-  }, []);
-
-  const refreshAlertCounts = useCallback(async () => {
-    if (!user || !isAppRoute || isAuthPage) return;
-    try {
-      const list = await alertService.getAlerts();
-      const unresolvedIds = list
-        .filter((a) => a.lifecycleStatus.toUpperCase() !== "RESOLVED")
-        .map((a) => a.id || a.eventId)
-        .filter(Boolean);
-      setActiveAlertIds(unresolvedIds);
-    } catch {
-      // Keep zero/existing count cleanly on fetch failure
-    }
-  }, [user, isAppRoute, isAuthPage]);
-
-  // Fetch unseen alert count when authenticated and mark seen whenever user visits Alert Engine
-  useEffect(() => {
-    if (!user || !isAppRoute || isAuthPage) return;
-    const timer = setTimeout(() => {
-      void refreshAlertCounts();
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [user, isAppRoute, isAuthPage, refreshAlertCounts]);
-
-  useEffect(() => {
-    if (!isOnAlertEngine || activeAlertIds.length === 0) return;
-    const timer = setTimeout(() => {
-      markAlertIdsAsSeen(activeAlertIds);
-    }, 0);
-    return () => clearTimeout(timer);
-  }, [isOnAlertEngine, activeAlertIds, markAlertIdsAsSeen]);
-
-  const unseenAlertCount = isOnAlertEngine
-    ? 0
-    : activeAlertIds.filter((id) => !seenAlertIds.includes(id)).length;
 
   // Persist last visited protected route per tab for refresh restoration
   useEffect(() => {
@@ -207,15 +145,15 @@ export default function AppShell({ children }: AppShellProps) {
   // Handle Tab Selection in Sidebar (Navigates to the page)
   const handleSelectTab = (tabId: string) => {
     const target = tabId.toLowerCase().trim();
-    if (target === "alert-engine") {
-      markAlertIdsAsSeen(activeAlertIds);
-    }
-    if (target === "dashboard") {
-      router.push("/dashboard");
-    } else if (target === "performance-view") {
-      router.push("/performance-view/bandwidth-utilization");
-    } else {
-      router.push(`/${target}`);
+    const targetPath =
+      target === "dashboard"
+        ? "/dashboard"
+        : target === "performance-view"
+        ? "/performance-view/bandwidth-utilization"
+        : `/${target}`;
+
+    if (pathname !== targetPath) {
+      router.push(targetPath);
     }
   };
 
@@ -225,13 +163,8 @@ export default function AppShell({ children }: AppShellProps) {
     clearApiCache();
     window.dispatchEvent(new CustomEvent("garuda-api-sync"));
     try {
-      const [res] = await Promise.allSettled([
-        dashboardService.syncNow(),
-        refreshAlertCounts(),
-      ]);
-      if (res.status === "fulfilled") {
-        setLastSyncTime(res.value.timestamp || "Just now");
-      }
+      const res = await dashboardService.syncNow();
+      setLastSyncTime(res.timestamp || "Just now");
       toast.success("Synchronized", { description: "Network telemetry refreshed." });
     } catch {
       setLastSyncTime("Just now");
@@ -264,7 +197,6 @@ export default function AppShell({ children }: AppShellProps) {
         onCloseMobile={() => setMobileSidebarOpen(false)}
         user={user}
         onLogout={() => setIsLogoutModalOpen(true)}
-        alertBadgeCount={unseenAlertCount}
       />
 
       {/* ─── MAIN VIEWPORT WITH SINGLE PERSISTENT HEADER ─── */}
@@ -277,7 +209,6 @@ export default function AppShell({ children }: AppShellProps) {
           onSync={handleSync}
           isSyncing={isSyncing}
           lastSyncTime={lastSyncTime}
-          notificationCount={unseenAlertCount}
           user={user}
           onLogout={() => setIsLogoutModalOpen(true)}
           onToggleMobileSidebar={() => setMobileSidebarOpen((prev) => !prev)}

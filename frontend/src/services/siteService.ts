@@ -11,10 +11,16 @@ export interface ApiSiteUnderlayNode {
   id?: string;
   underlayId?: string;
   nodeName?: string;
+  name?: string;
   ipAddress?: string;
+  ip?: string;
   rttMs?: number;
+  latencyMs?: number;
   status?: string;
   hopOrder?: number;
+  type?: string;
+  role?: string;
+  nodeType?: string;
 }
 
 export interface ApiSiteUnderlay {
@@ -27,6 +33,8 @@ export interface ApiSiteUnderlay {
   jitterMs?: number;
   lossPercent?: number;
   nodes?: ApiSiteUnderlayNode[];
+  accessPoints?: ApiSiteUnderlayNode[];
+  aps?: ApiSiteUnderlayNode[];
 }
 
 export interface ApiSiteRecord {
@@ -78,16 +86,28 @@ export function mapUnderlaysToSiteData(
   const circuits: SiteCircuit[] = rawUnderlays.map((u, idx) => {
     const uName = String(u.name || `UNDERLAY-${idx + 1}`);
     const isMpls = uName.toUpperCase().includes("MPLS");
-    const rawNodes = Array.isArray(u.nodes) ? [...u.nodes] : [];
-    const sortedHops = rawNodes
+    const rawNodesList = Array.isArray(u.nodes) ? [...u.nodes] : [];
+    const extraAps = Array.isArray(u.accessPoints)
+      ? u.accessPoints
+      : Array.isArray(u.aps)
+      ? u.aps
+      : [];
+    const combinedRaw = [...rawNodesList, ...extraAps];
+    const sortedHops = combinedRaw
       .sort((a, b) => (a.hopOrder ?? 0) - (b.hopOrder ?? 0))
       .map((n, hIdx) => ({
         id: n.id ? String(n.id) : undefined,
-        nodeName: String(n.nodeName || `Hop ${hIdx + 1}`),
-        ipAddress: String(n.ipAddress || "—"),
-        rttMs: typeof n.rttMs === "number" ? n.rttMs : undefined,
+        nodeName: String(n.nodeName || n.name || `Node ${hIdx + 1}`),
+        ipAddress: String(n.ipAddress || n.ip || "—"),
+        rttMs:
+          typeof n.rttMs === "number"
+            ? n.rttMs
+            : typeof n.latencyMs === "number"
+            ? n.latencyMs
+            : undefined,
         status: String(n.status || "Online"),
         hopOrder: typeof n.hopOrder === "number" ? n.hopOrder : hIdx + 1,
+        nodeType: n.nodeType || n.type || n.role ? String(n.nodeType || n.type || n.role) : undefined,
       }));
 
     return {

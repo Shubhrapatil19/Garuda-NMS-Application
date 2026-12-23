@@ -367,3 +367,26 @@ html.dark input:autofill:active {
   animation: garudaMarquee 9s linear -2.2s infinite;
 }
 
+@keyframes garudaBellRing {
+  0%, 100% {
+    transform: rotate(0deg);
+  }
+  20% {
+    transform: rotate(15deg);
+  }
+  40% {
+    transform: rotate(-13deg);
+  }
+  60% {
+    transform: rotate(9deg);
+  }
+  80% {
+    transform: rotate(-5deg);
+  }
+}
+
+.group:hover .animate-bell-ring {
+  transform-origin: top center;
+  animation: garudaBellRing 0.65s ease-in-out;
+}
+

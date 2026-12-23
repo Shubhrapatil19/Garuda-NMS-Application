@@ -5,6 +5,7 @@ export interface SiteTopologyHop {
   rttMs?: number;
   status: string;
   hopOrder: number;
+  nodeType?: string;
 }
 
 export interface SiteCircuit {

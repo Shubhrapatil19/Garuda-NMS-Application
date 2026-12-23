@@ -10,8 +10,18 @@ import {
   Activity,
   Cpu,
   Server,
+  Maximize2,
+  Minimize2,
+  Wifi,
+  ChevronRight,
+  Router,
+  Network,
 } from "lucide-react";
 import { CarrierSite } from "@/data/sitesData";
+import AccessPointsModal, {
+  AccessPointsModalRouter,
+  DownstreamAccessPoint,
+} from "./AccessPointsModal";
 
 interface Topology3DCanvasProps {
   site: CarrierSite;
@@ -33,6 +43,7 @@ interface Point2D {
 
 interface NodeHitbox {
   id: string;
+  parentUnderlayId?: string;
   title: string;
   role: string;
   model?: string;
@@ -63,11 +74,14 @@ interface QuadFace {
 
 interface LeafNode3D {
   id: string;
+  parentUnderlayId: string;
   parentX: number;
   x: number;
   y: number;
   z: number;
   label: string;
+  apCount: number;
+  showLabel?: boolean;
   role: string;
   ip: string;
   rtt: string;
@@ -90,6 +104,9 @@ function normalizeHopStatus(status: string): "online" | "warning" | "offline" {
 
 export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
   const [is2DFallback, setIs2DFallback] = useState(false);
+  const [isFullscreen, setIsFullscreen] = useState(false);
+  const [fullscreenRoot, setFullscreenRoot] = useState<HTMLElement | null>(null);
+  const [selectedApRouterId, setSelectedApRouterId] = useState<string | null>(null);
   const [hoveredNode, setHoveredNode] = useState<NodeHitbox | null>(null);
   const [tooltipPos, setTooltipPos] = useState<{
     x: number;
@@ -97,6 +114,7 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
     containerWidth: number;
   } | null>(null);
 
+  const cardRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -107,6 +125,7 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
   const velXRef = useRef(0);
   const velYRef = useRef(0);
   const isDraggingRef = useRef(false);
+  const mouseDownPosRef = useRef<{ x: number; y: number } | null>(null);
   const lastMouseRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const animFrameRef = useRef<number | null>(null);
   const pulseOffsetRef = useRef(0);
@@ -126,11 +145,67 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
   };
 
   const handleZoom = (delta: number) => {
-    zoomRef.current = Math.max(0.7, Math.min(1.45, zoomRef.current + delta));
+    zoomRef.current = Math.max(0.7, Math.min(2.4, zoomRef.current + delta));
+  };
+
+  useEffect(() => {
+    const handleFullscreenChange = () => {
+      if (typeof document === "undefined") return;
+      const activeEl = document.fullscreenElement;
+      if (!activeEl) {
+        setIsFullscreen(false);
+        setFullscreenRoot(null);
+      } else if (cardRef.current && activeEl === cardRef.current) {
+        setIsFullscreen(true);
+        setFullscreenRoot(cardRef.current);
+      }
+    };
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (
+        e.key === "Escape" &&
+        isFullscreen &&
+        !selectedApRouterId &&
+        !document.fullscreenElement
+      ) {
+        setIsFullscreen(false);
+        setFullscreenRoot(null);
+      }
+    };
+
+    document.addEventListener("fullscreenchange", handleFullscreenChange);
+    window.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("fullscreenchange", handleFullscreenChange);
+      window.removeEventListener("keydown", handleKeyDown);
+    };
+  }, [isFullscreen, selectedApRouterId]);
+
+  const handleToggleFullscreen = async () => {
+    const cardEl = cardRef.current;
+    if (!isFullscreen) {
+      setIsFullscreen(true);
+      if (cardEl && typeof cardEl.requestFullscreen === "function") {
+        try {
+          await cardEl.requestFullscreen();
+        } catch {
+          // Keep full-viewport fixed overlay fallback active if browser blocks native fullscreen
+        }
+      }
+    } else {
+      setIsFullscreen(false);
+      if (typeof document !== "undefined" && document.fullscreenElement) {
+        try {
+          await document.exitFullscreen();
+        } catch {
+          // Ignore exitFullscreen error
+        }
+      }
+    }
   };
 
   // Build 100% API-driven 3D chassis list (Primary Router + Site Aggregator + Underlay Links)
-  const { chassisList, underlayEntries, leafNodes } = useMemo(() => {
+  const { chassisList, underlayEntries, leafNodes, allDownstreamNodes } = useMemo(() => {
     const circuits = site.circuits || [];
     const onlineCircuitCount = circuits.filter((c) => c.status === "online").length;
     const totalUnderlays = circuits.length || site.underlayCount || 0;
@@ -196,29 +271,94 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
       };
     });
 
-    // Build leaf hops strictly from API underlay nodes (zero hardcoded dummy drops)
+    // Build downstream Access Points & Nodes list from 100% API underlay nodes
+    // and place one clickable small round 3D Access-Points node below each underlay router
     const leaves: LeafNode3D[] = [];
+    const downstreamList: DownstreamAccessPoint[] = [];
+
     uEntries.forEach((u) => {
       const hops = u.nodes;
-      if (hops.length === 0) return;
-      const spreadSpan = Math.min(110, Math.max(40, (hops.length - 1) * 38));
+
       hops.forEach((hop, hIdx) => {
-        const offsetX =
-          hops.length === 1
-            ? 0
-            : -spreadSpan / 2 + (hIdx * spreadSpan) / (hops.length - 1);
-        leaves.push({
+        downstreamList.push({
           id: hop.id || `${u.id}-hop-${hop.hopOrder}-${hIdx}`,
+          name: hop.nodeName,
+          ipAddress: hop.ipAddress || "—",
+          rttMs: hop.rttMs,
+          status: normalizeHopStatus(hop.status),
+          hopOrder: hop.hopOrder,
+          nodeType: hop.nodeType || "Access Point",
+          parentUnderlayId: u.id,
+          parentUnderlayName: u.name,
+        });
+      });
+
+      const onlineCount = hops.filter(
+        (h) => normalizeHopStatus(h.status) === "online"
+      ).length;
+      const hasOffline = hops.some(
+        (h) => normalizeHopStatus(h.status) === "offline"
+      );
+      const hasWarning = hops.some(
+        (h) => normalizeHopStatus(h.status) === "warning"
+      );
+      const hubStatus: "online" | "warning" | "offline" =
+        hops.length === 0
+          ? u.status
+          : hasOffline
+          ? "offline"
+          : hasWarning
+          ? "warning"
+          : "online";
+
+      const leafOffsets = [-38, 0, 38];
+      const leafZOffsets = [28, 22, 28];
+
+      leafOffsets.forEach((offsetX, slotIdx) => {
+        const mappedHop = hops[slotIdx];
+        const slotStatus: "online" | "warning" | "offline" = mappedHop
+          ? normalizeHopStatus(mappedHop.status)
+          : hubStatus;
+
+        leaves.push({
+          id: `ap-hub-${u.id}-${slotIdx}`,
+          parentUnderlayId: u.id,
           parentX: u.pos.x,
           x: Math.round(u.pos.x + offsetX),
-          y: -120,
-          z: 25,
-          label: hop.nodeName,
-          role: `${u.name} · Hop #${hop.hopOrder}`,
-          ip: hop.ipAddress,
-          rtt: hop.rttMs !== undefined ? `${hop.rttMs} ms RTT` : "Active Hop",
-          status: normalizeHopStatus(hop.status),
+          y: -116,
+          z: leafZOffsets[slotIdx],
+          label: mappedHop
+            ? mappedHop.nodeName
+            : `${u.name} · Access Points`,
+          apCount: hops.length,
+          showLabel: slotIdx === 1,
+          role: mappedHop
+            ? `${u.name} · ${mappedHop.nodeType || `Hop #${mappedHop.hopOrder}`}`
+            : hops.length === 0
+            ? "0 Access Points reported"
+            : `${onlineCount}/${hops.length} Access Points Online`,
+          ip: mappedHop ? mappedHop.ipAddress || u.ip : u.ip,
+          rtt: mappedHop?.rttMs !== undefined
+            ? `${mappedHop.rttMs} ms · Click for all (${hops.length})`
+            : hops.length === 0
+            ? "Click to inspect Access Points"
+            : `${hops.length} AP${hops.length === 1 ? "" : "s"} · Click to view list`,
+          status: slotStatus,
         });
+      });
+    });
+
+    (site.devices || []).forEach((dev, idx) => {
+      if (!dev.hostname || dev.hostname === site.primaryRouter) return;
+      downstreamList.push({
+        id: `site-dev-${dev.hostname}-${idx}`,
+        name: dev.hostname,
+        ipAddress: dev.ip || "—",
+        status: normalizeHopStatus(dev.status),
+        hopOrder: idx + 1,
+        nodeType: dev.role || dev.model || "Access Point",
+        parentUnderlayId: "primary-router",
+        parentUnderlayName: site.primaryRouter,
       });
     });
 
@@ -226,8 +366,36 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
       chassisList: [...baseChassis, ...uEntries],
       underlayEntries: uEntries,
       leafNodes: leaves,
+      allDownstreamNodes: downstreamList,
     };
   }, [site]);
+
+  const routerApColumns = useMemo<AccessPointsModalRouter[]>(() => {
+    const circuits = site.circuits || [];
+    return circuits.map((c, idx) => {
+      const id = c.id || `underlay-${idx}`;
+      return {
+        id,
+        name: c.name,
+        type: c.type,
+        ipAddress: c.ipAddress,
+        interface: c.interface,
+        status: c.status,
+        latencyMs: c.latencyMs,
+        jitterMs: c.jitterMs,
+        lossPercent: c.lossPercent,
+        accessPoints: allDownstreamNodes.filter(
+          (ap) => ap.parentUnderlayId === id
+        ),
+      };
+    });
+  }, [site.circuits, allDownstreamNodes]);
+
+  const selectedModalRouter = useMemo(
+    () =>
+      routerApColumns.find((r) => r.id === selectedApRouterId) || null,
+    [routerApColumns, selectedApRouterId]
+  );
 
   // 3D Projection Matrix Transformation
   const project3D = useCallback(
@@ -256,7 +424,8 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
       const vz = ry * sinX + rz * cosX;
 
       const cameraDistance = 560;
-      const fov = 420;
+      const responsiveMultiplier = Math.max(1, Math.min(1.65, height / 420));
+      const fov = 420 * responsiveMultiplier;
       const scale = (fov / (cameraDistance - vz)) * zoom;
 
       return {
@@ -617,6 +786,7 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
 
         currentHitboxes.push({
           id: leaf.id,
+          parentUnderlayId: leaf.parentUnderlayId,
           title: leaf.label,
           role: leaf.role,
           ip: leaf.ip,
@@ -625,7 +795,7 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
           interface: leaf.label,
           screenX: leafCenter.x,
           screenY: leafCenter.y,
-          radius: 18,
+          radius: 26,
         });
 
         const topY = leaf.y + heightCyl / 2;
@@ -741,6 +911,42 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
         }
       });
 
+      // Draw crisp summary pill below the center small round 3D Access-Points node of each router
+      leafNodes.forEach((leaf) => {
+        if (!leaf.showLabel) return;
+        const pillPos = project({ x: leaf.x, y: leaf.y - 12, z: leaf.z + 22 });
+        const isHovered = leafNodes.some(
+          (sibling) =>
+            sibling.parentUnderlayId === leaf.parentUnderlayId &&
+            hoveredNodeIdRef.current === sibling.id
+        );
+        const text = `${leaf.apCount} AP${leaf.apCount === 1 ? "" : "s"}`;
+        ctx.font = "600 10px ui-monospace, SFMono-Regular, Menlo, monospace";
+        const textW = ctx.measureText(text).width;
+        const boxW = textW + 14;
+        const boxH = 18;
+        const bx = pillPos.x - boxW / 2;
+        const by = pillPos.y - boxH / 2 + 8;
+
+        ctx.fillStyle = isHovered
+          ? "rgba(37, 99, 235, 0.92)"
+          : "rgba(15, 23, 42, 0.82)";
+        ctx.beginPath();
+        ctx.roundRect(bx, by, boxW, boxH, 9);
+        ctx.fill();
+
+        ctx.strokeStyle = isHovered
+          ? "#38bdf8"
+          : "rgba(148, 163, 184, 0.4)";
+        ctx.lineWidth = 1;
+        ctx.stroke();
+
+        ctx.fillStyle = "#f8fafc";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "middle";
+        ctx.fillText(text, pillPos.x, by + boxH / 2);
+      });
+
       ctx.restore();
       animFrameRef.current = requestAnimationFrame(render);
     };
@@ -756,7 +962,9 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
   }, [is2DFallback, project3D, getNormalZ, chassisList, underlayEntries, leafNodes]);
 
   const handleMouseDown = (e: React.MouseEvent) => {
+    if (is2DFallback) return;
     isDraggingRef.current = true;
+    mouseDownPosRef.current = { x: e.clientX, y: e.clientY };
     lastMouseRef.current = { x: e.clientX, y: e.clientY };
     velXRef.current = 0;
     velYRef.current = 0;
@@ -801,8 +1009,36 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
     }
   };
 
-  const handleMouseUp = () => {
+  const handleMouseUp = (e: React.MouseEvent) => {
     isDraggingRef.current = false;
+    if (is2DFallback) return;
+
+    const downPos = mouseDownPosRef.current;
+    mouseDownPosRef.current = null;
+    if (!downPos) return;
+
+    const moved = Math.hypot(e.clientX - downPos.x, e.clientY - downPos.y);
+    if (moved >= 6) return;
+
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const rect = canvas.getBoundingClientRect();
+    const mx = e.clientX - rect.left;
+    const my = e.clientY - rect.top;
+
+    const hit = nodeHitboxesRef.current.find((h) => {
+      const dist = Math.hypot(mx - h.screenX, my - h.screenY);
+      return dist <= h.radius;
+    });
+
+    if (hit) {
+      const targetRouterId =
+        hit.parentUnderlayId ||
+        (routerApColumns.some((r) => r.id === hit.id) ? hit.id : null);
+      if (targetRouterId) {
+        setSelectedApRouterId(targetRouterId);
+      }
+    }
   };
 
   const handleMouseLeave = () => {
@@ -812,26 +1048,36 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
   };
 
   const handleWheel = (e: React.WheelEvent) => {
+    if (is2DFallback) return;
     e.preventDefault();
     const delta = e.deltaY > 0 ? -0.06 : 0.06;
     handleZoom(delta);
   };
 
   return (
-    <div className="relative bg-white dark:bg-[#081220] rounded-2xl border border-slate-200/80 dark:border-[#14233a] p-5 shadow-[0_2px_12px_rgba(0,0,0,0.03)] flex flex-col justify-between overflow-hidden">
+    <div
+      ref={cardRef}
+      className={`bg-white dark:bg-[#081220] flex flex-col justify-between overflow-hidden transition-all duration-200 ${
+        isFullscreen
+          ? "fixed inset-0 z-99999 w-screen h-screen rounded-none border-0 p-5 sm:p-7"
+          : "relative flex-1 h-full rounded-2xl border border-slate-200/80 dark:border-[#14233a] p-5 shadow-[0_2px_12px_rgba(0,0,0,0.03)]"
+      }`}
+    >
       {/* ─── Top Control Header ─── */}
-      <div className="flex items-center justify-between gap-3 border-b border-slate-100 dark:border-[#14233a] pb-4">
-        <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-800 dark:text-white">
-          <span className="font-bold">3D Network Topology</span>
-          <span className="text-slate-300 dark:text-slate-700">|</span>
-          <span className="font-mono text-xs text-slate-400 dark:text-slate-500 font-normal">
+      <div className="flex items-center justify-between gap-2.5 border-b border-slate-100 dark:border-[#14233a] pb-4 shrink-0">
+        <div className="flex items-center gap-2 text-xs sm:text-sm font-semibold text-slate-800 dark:text-white flex-1 min-w-0">
+          <span className="font-bold whitespace-nowrap shrink-0">
+            {is2DFallback ? "2D Network Topology" : "3D Network Topology"}
+          </span>
+          <span className="text-slate-300 dark:text-slate-700 shrink-0 hidden sm:inline">|</span>
+          <span className="font-mono text-xs text-slate-400 dark:text-slate-500 font-normal truncate hidden sm:inline">
             Service: {site.serviceId}
           </span>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 shrink-0">
           {!is2DFallback && (
-            <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800/80 rounded-xl p-0.5 border border-slate-200/80 dark:border-slate-700/60">
+            <div className="h-8 flex items-center gap-0.5 bg-slate-100 dark:bg-slate-800/80 rounded-xl px-1 border border-slate-200/80 dark:border-slate-700/60">
               <button
                 type="button"
                 onClick={() => handleZoom(0.1)}
@@ -865,18 +1111,40 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
               setIs2DFallback(!is2DFallback);
               setHoveredNode(null);
             }}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-slate-200/90 dark:border-[#1e324d] bg-slate-50/80 dark:bg-[#0c1a2d] hover:bg-slate-100 dark:hover:bg-[#12243e] text-xs font-semibold text-slate-700 dark:text-slate-200 transition-all shadow-2xs cursor-pointer"
+            title={is2DFallback ? "Switch to 3D Network View" : "Switch to 2D Schematic View"}
+            className="h-8 inline-flex items-center gap-1.5 px-2.5 rounded-xl border border-slate-200/90 dark:border-[#1e324d] bg-slate-50/80 dark:bg-[#0c1a2d] hover:bg-slate-100 dark:hover:bg-[#12243e] text-xs font-semibold text-slate-700 dark:text-slate-200 transition-all shadow-2xs active:scale-95 cursor-pointer whitespace-nowrap"
           >
             {is2DFallback ? (
               <>
-                <Box size={13} className="text-blue-500" />
-                <span>Switch to 3D View</span>
+                <Box size={13} className="text-blue-500 shrink-0" />
+                <span>3D View</span>
               </>
             ) : (
               <>
-                <Layers size={13} className="text-blue-500" />
-                <span>Switch to 2D Fallback</span>
+                <Layers size={13} className="text-blue-500 shrink-0" />
+                <span>2D View</span>
               </>
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleToggleFullscreen}
+            className={`group h-8 inline-flex items-center justify-center gap-1.5 rounded-xl border text-xs font-semibold transition-all shadow-2xs active:scale-95 cursor-pointer shrink-0 ${
+              isFullscreen
+                ? "px-2.5 border-blue-300 dark:border-blue-500/50 bg-blue-50/90 dark:bg-blue-950/45 text-blue-700 dark:text-sky-300 hover:bg-blue-100/80 dark:hover:bg-blue-900/50"
+                : "w-8 border-slate-200/90 dark:border-[#1e324d] bg-slate-50/80 dark:bg-[#0c1a2d] hover:bg-blue-50/80 dark:hover:bg-[#12243e] hover:border-blue-300/80 dark:hover:border-blue-500/40 text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-sky-400"
+            }`}
+            title={isFullscreen ? "Exit full screen (Esc)" : "View topology in full screen"}
+            aria-label={isFullscreen ? "Exit full screen" : "View topology in full screen"}
+          >
+            {isFullscreen ? (
+              <>
+                <Minimize2 size={13} className="text-blue-600 dark:text-sky-400 transition-transform duration-200 group-hover:scale-90" />
+                <span className="hidden sm:inline">Exit</span>
+              </>
+            ) : (
+              <Maximize2 size={13} className="text-slate-600 dark:text-slate-300 group-hover:text-blue-600 dark:group-hover:text-sky-400 transition-transform duration-200 group-hover:scale-110" />
             )}
           </button>
         </div>
@@ -890,7 +1158,9 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
         onMouseUp={handleMouseUp}
         onMouseLeave={handleMouseLeave}
         onWheel={handleWheel}
-        className={`relative w-full h-90 sm:h-100 flex items-center justify-center select-none overflow-hidden ${
+        className={`relative w-full flex-1 flex items-center justify-center select-none overflow-hidden ${
+          isFullscreen ? "min-h-0" : "min-h-90 sm:min-h-100"
+        } ${
           !is2DFallback
             ? hoveredNode
               ? "cursor-pointer"
@@ -994,6 +1264,14 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
                       </span>
                     </div>
                   )}
+
+                  {(hoveredNode.parentUnderlayId ||
+                    routerApColumns.some((r) => r.id === hoveredNode.id)) && (
+                    <div className="pt-1.5 mt-1 border-t border-slate-700/60 text-[10px] font-semibold text-sky-400 flex items-center justify-between">
+                      <span>Click to view Access Points list</span>
+                      <span>→</span>
+                    </div>
+                  )}
                 </div>
 
                 <div
@@ -1009,105 +1287,300 @@ export const Topology3DCanvas: React.FC<Topology3DCanvasProps> = ({ site }) => {
             )}
           </>
         ) : (
-          /* ─── 2D SCHEMATIC FALLBACK VIEW (100% API DATA) ─── */
-          <div className="w-full h-full flex flex-col items-center justify-center p-6 space-y-4 overflow-y-auto">
-            {/* Primary CPE Router */}
-            <div className="flex flex-col items-center">
-              <div className="px-4 py-2 rounded-xl bg-slate-900 dark:bg-[#0f192a] text-white border border-slate-700 shadow-md text-xs font-mono font-semibold flex items-center gap-2">
+          /* ─── 2D CARRIER NOC SCHEMATIC WITH PER-ROUTER ACCESS POINT BOXES ─── */
+          <div className="absolute inset-0 flex flex-col items-center p-4 sm:p-6 overflow-y-auto bg-[radial-gradient(#e2e8f0_1px,transparent_1px)] dark:bg-[radial-gradient(#142540_1px,transparent_1px)] bg-size-[18px_18px]">
+            <div className="my-auto w-full max-w-3xl flex flex-col items-center">
+              {/* Tier 1: Primary CPE Router Node */}
+              <div className="w-full max-w-sm rounded-xl border border-slate-200/90 dark:border-[#1d3354] bg-white/95 dark:bg-[#0b1729]/95 backdrop-blur-xs p-3.5 shadow-sm flex items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-slate-900 dark:bg-[#122645] border border-slate-700/70 flex items-center justify-center text-sky-400 shrink-0 shadow-xs">
+                    <Router size={17} />
+                  </div>
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-slate-400 dark:text-slate-500">
+                      Primary CPE Router
+                    </div>
+                    <div className="text-xs font-mono font-bold text-slate-900 dark:text-white truncate">
+                      Router: {site.primaryRouter}
+                    </div>
+                  </div>
+                </div>
                 <span
-                  className="w-2.5 h-2.5 rounded-full"
-                  style={{ backgroundColor: statusColor }}
-                />
-                <span>Router: {site.primaryRouter}</span>
-              </div>
-              <div className="w-0.5 h-5 bg-blue-500" />
-            </div>
-
-            {/* Site Fabric */}
-            <div className="flex flex-col items-center">
-              <div className="px-4 py-2 rounded-xl bg-slate-800 dark:bg-[#12233c] text-white border border-slate-600 shadow-md text-xs font-mono font-semibold flex items-center gap-2">
-                <span className="w-2.5 h-2.5 rounded-full bg-blue-500" />
-                <span>
-                  {site.name} ({site.hardwareModel})
+                  className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase border shrink-0 ${
+                    site.status === "online"
+                      ? "bg-emerald-50 text-emerald-700 border-emerald-200 dark:bg-emerald-950/50 dark:text-emerald-300 dark:border-emerald-800/50"
+                      : site.status === "warning"
+                      ? "bg-amber-50 text-amber-700 border-amber-200 dark:bg-amber-950/50 dark:text-amber-300 dark:border-amber-800/50"
+                      : "bg-rose-50 text-rose-700 border-rose-200 dark:bg-rose-950/50 dark:text-rose-300 dark:border-rose-800/50"
+                  }`}
+                >
+                  <span
+                    className="w-1.5 h-1.5 rounded-full"
+                    style={{ backgroundColor: statusColor }}
+                  />
+                  {site.status}
                 </span>
               </div>
-              <div
-                className="w-0.5 h-5"
-                style={{ backgroundColor: statusColor }}
-              />
-            </div>
 
-            {/* Dual Underlays from API */}
-            {site.circuits.length === 0 ? (
-              <div className="text-xs text-slate-400 dark:text-slate-500 font-mono">
-                No underlays returned for this site.
+              {/* Tier 1 → Tier 2 Vertical Link */}
+              <div className="relative flex flex-col items-center h-7 justify-center shrink-0">
+                <div className="w-0.5 h-full bg-blue-500/70 dark:bg-blue-400/60" />
+                <span className="absolute w-2 h-2 rounded-full bg-blue-500 ring-2 ring-white dark:ring-[#081220] animate-pulse" />
               </div>
-            ) : (
-              <div className="w-full max-w-lg grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {site.circuits.map((c) => {
-                  const dotHex = getStatusHex(c.status);
-                  return (
-                    <div
-                      key={c.id || c.name}
-                      className="p-3 rounded-xl border border-slate-200 dark:border-[#1e324d] bg-slate-50 dark:bg-[#0c1a2d] text-center"
-                    >
-                      <div className="text-xs font-bold text-slate-800 dark:text-white flex items-center justify-center gap-1.5">
-                        <span
-                          className="w-2 h-2 rounded-full"
-                          style={{ backgroundColor: dotHex }}
-                        />
-                        <span>{c.name}</span>
-                      </div>
-                      <div className="text-[11px] font-mono text-slate-500 dark:text-slate-400 mt-1">
-                        {c.interface} · {c.latencyMs !== undefined ? `${c.latencyMs} ms` : c.configuredCIR}
-                      </div>
-                      <div className="text-[10px] font-mono text-cyan-600 dark:text-cyan-400 mt-0.5">
-                        {c.ipAddress}
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            )}
 
-            {/* Real API Topology Hops */}
-            {leafNodes.length > 0 ? (
-              <div className="flex flex-wrap items-center justify-center gap-2 pt-1">
-                {leafNodes.map((leaf) => (
-                  <div
-                    key={leaf.id}
-                    className="px-2.5 py-1 rounded-lg bg-slate-50 dark:bg-[#0c1a2d] border border-slate-200 dark:border-[#1e324d] text-[10px] font-mono font-semibold text-slate-700 dark:text-slate-200 flex items-center gap-1.5"
-                  >
-                    <span
-                      className="w-1.5 h-1.5 rounded-full"
-                      style={{ backgroundColor: getStatusHex(leaf.status) }}
-                    />
-                    <span>{leaf.label}</span>
+              {/* Tier 2: Site Aggregation Fabric Node */}
+              <div className="w-full max-w-md rounded-xl border border-blue-200/80 dark:border-blue-500/30 bg-linear-to-b from-blue-50/70 to-white dark:from-[#0e1f38] dark:to-[#0a1628] p-3.5 shadow-sm flex items-center justify-between gap-3 shrink-0">
+                <div className="flex items-center gap-3 min-w-0">
+                  <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center shrink-0 shadow-xs shadow-blue-500/25">
+                    <Network size={17} />
                   </div>
-                ))}
+                  <div className="min-w-0">
+                    <div className="text-[10px] font-bold uppercase tracking-wider text-blue-600 dark:text-sky-400">
+                      Site Aggregation Fabric
+                    </div>
+                    <div className="text-xs font-mono font-bold text-slate-900 dark:text-white truncate">
+                      {site.name} ({site.hardwareModel})
+                    </div>
+                  </div>
+                </div>
+                <span className="px-2 py-1 rounded-lg bg-white/90 dark:bg-[#071120] border border-blue-100 dark:border-[#1c3252] text-[10px] font-mono font-semibold text-slate-600 dark:text-slate-300 shrink-0">
+                  {routerApColumns.filter((r) => r.status === "online").length}/{routerApColumns.length} Up
+                </span>
               </div>
-            ) : (
-              <div className="text-[11px] font-mono text-slate-400 dark:text-slate-500">
-                0 topology hops configured in underlays
-              </div>
-            )}
+
+              {/* Tier 2 → Tier 3 Tree Bus Branching Connectors */}
+              {routerApColumns.length > 0 && (
+                <div className="w-full flex flex-col items-center shrink-0">
+                  <div
+                    className="w-0.5 h-4"
+                    style={{ backgroundColor: statusColor }}
+                  />
+                  {routerApColumns.length > 1 && (
+                    <div
+                      className={`hidden sm:block h-0.5 bg-slate-300 dark:bg-[#233a5c] ${
+                        routerApColumns.length === 2 ? "w-1/2" : "w-2/3"
+                      }`}
+                    />
+                  )}
+                </div>
+              )}
+
+              {/* Router Columns: Each Router Box + Its Own Clickable Access Points Box Below */}
+              {routerApColumns.length === 0 ? (
+                <div className="text-xs text-slate-400 dark:text-slate-500 font-mono py-4">
+                  No underlays or downstream routers returned for this site.
+                </div>
+              ) : (
+                <div
+                  className={`w-full grid grid-cols-1 gap-4 shrink-0 ${
+                    routerApColumns.length === 1
+                      ? "max-w-sm"
+                      : routerApColumns.length === 2
+                      ? "sm:grid-cols-2"
+                      : "sm:grid-cols-2 lg:grid-cols-3"
+                  }`}
+                >
+                  {routerApColumns.map((routerCol) => {
+                    const dotHex = getStatusHex(routerCol.status);
+                    const aps = routerCol.accessPoints;
+                    const onlineCount = aps.filter((a) => a.status === "online").length;
+                    const warningCount = aps.filter((a) => a.status === "warning").length;
+                    const offlineCount = aps.filter((a) => a.status === "offline").length;
+
+                    return (
+                      <div key={routerCol.id} className="flex flex-col items-center">
+                        {/* Vertical Drop Stem from Horizontal Distribution Bus */}
+                        <div className="relative flex flex-col items-center h-4 justify-end">
+                          <div
+                            className="w-0.5 h-full"
+                            style={{ backgroundColor: dotHex }}
+                          />
+                          <span
+                            className="w-1.5 h-1.5 rounded-full -mb-0.5"
+                            style={{ backgroundColor: dotHex }}
+                          />
+                        </div>
+
+                        {/* Tier 3: Underlay Router Card */}
+                        <div className="w-full rounded-xl border border-slate-200/90 dark:border-[#1e324d] bg-white/95 dark:bg-[#0c1a2d]/95 backdrop-blur-xs shadow-xs overflow-hidden">
+                          <div
+                            className="h-1 w-full"
+                            style={{ backgroundColor: dotHex }}
+                          />
+                          <div className="p-3.5 space-y-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                              <div className="flex items-center gap-2 min-w-0">
+                                <span
+                                  className="w-2.5 h-2.5 rounded-full shrink-0 ring-2 ring-slate-100 dark:ring-[#081220]"
+                                  style={{ backgroundColor: dotHex }}
+                                />
+                                <span className="text-xs font-bold text-slate-900 dark:text-white truncate">
+                                  {routerCol.name}
+                                </span>
+                              </div>
+                              <span className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-slate-100 dark:bg-[#081220] border border-slate-200/80 dark:border-[#1b2f4b] text-slate-600 dark:text-slate-300 shrink-0">
+                                {routerCol.type}
+                              </span>
+                            </div>
+
+                            <div className="grid grid-cols-3 gap-1.5 pt-2 border-t border-slate-100 dark:border-[#162742] text-[10px]">
+                              <div>
+                                <span className="text-slate-400 dark:text-slate-500 block">
+                                  Interface
+                                </span>
+                                <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">
+                                  {routerCol.interface}
+                                </span>
+                              </div>
+                              <div>
+                                <span className="text-slate-400 dark:text-slate-500 block">
+                                  RTT / Loss
+                                </span>
+                                <span className="font-mono font-semibold text-slate-700 dark:text-slate-200">
+                                  {routerCol.latencyMs !== undefined
+                                    ? `${routerCol.latencyMs} ms`
+                                    : "—"}
+                                  {routerCol.lossPercent !== undefined
+                                    ? ` · ${routerCol.lossPercent}%`
+                                    : ""}
+                                </span>
+                              </div>
+                              <div className="text-right">
+                                <span className="text-slate-400 dark:text-slate-500 block">
+                                  WAN IP
+                                </span>
+                                <span className="font-mono font-semibold text-cyan-600 dark:text-cyan-400 truncate block">
+                                  {routerCol.ipAddress}
+                                </span>
+                              </div>
+                            </div>
+                          </div>
+                        </div>
+
+                        {/* Branch Connector from This Router to Its Access Points Box */}
+                        <div className="relative flex flex-col items-center h-6 justify-center">
+                          <div className="w-0.5 h-full bg-slate-300 dark:bg-[#233a5c]" />
+                          <span className="w-1.5 h-1.5 rounded-full bg-blue-500 ring-2 ring-white dark:ring-[#081220]" />
+                        </div>
+
+                        {/* Tier 4: Clickable Access Points Box ("Dibba") for This Router */}
+                        <button
+                          type="button"
+                          onClick={() => setSelectedApRouterId(routerCol.id)}
+                          className="group w-full p-3.5 rounded-xl border border-slate-200/90 dark:border-[#1e324d] bg-white/95 dark:bg-[#071221]/95 hover:border-blue-400 dark:hover:border-blue-500/60 hover:bg-blue-50/40 dark:hover:bg-[#0b1b33] shadow-xs hover:shadow-md hover:-translate-y-0.5 transition-all duration-200 text-left cursor-pointer"
+                        >
+                          <div className="flex items-center justify-between gap-2">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                              <div className="w-8 h-8 rounded-lg bg-blue-50 dark:bg-blue-950/60 border border-blue-100 dark:border-blue-800/40 flex items-center justify-center text-blue-600 dark:text-sky-400 shrink-0 group-hover:scale-105 transition-transform">
+                                <Wifi size={15} />
+                              </div>
+                              <div className="min-w-0">
+                                <div className="text-xs font-bold text-slate-800 dark:text-white truncate">
+                                  Access Points
+                                </div>
+                                <div className="text-[10px] text-slate-500 dark:text-slate-400 truncate">
+                                  {aps.length === 0
+                                    ? "0 APs connected"
+                                    : `${aps.length} AP${aps.length === 1 ? "" : "s"} under ${routerCol.name}`}
+                                </div>
+                              </div>
+                            </div>
+
+                            <div className="flex items-center gap-1.5 shrink-0">
+                              <span className="px-2 py-0.5 rounded-full text-[10px] font-mono font-bold bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200/70 dark:border-slate-700/60">
+                                {aps.length}
+                              </span>
+                              <ChevronRight
+                                size={14}
+                                className="text-slate-400 group-hover:text-blue-600 dark:group-hover:text-sky-400 group-hover:translate-x-0.5 transition-all"
+                              />
+                            </div>
+                          </div>
+
+                          {aps.length > 0 ? (
+                            <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-[#14233a] flex items-center justify-between gap-2 text-[10px] font-medium">
+                              <div className="flex items-center gap-2.5">
+                                <span className="inline-flex items-center gap-1 text-emerald-600 dark:text-emerald-400">
+                                  <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+                                  {onlineCount} Online
+                                </span>
+                                {warningCount > 0 && (
+                                  <span className="inline-flex items-center gap-1 text-amber-600 dark:text-amber-400">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+                                    {warningCount} Warn
+                                  </span>
+                                )}
+                                {offlineCount > 0 && (
+                                  <span className="inline-flex items-center gap-1 text-rose-600 dark:text-rose-400">
+                                    <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+                                    {offlineCount} Down
+                                  </span>
+                                )}
+                              </div>
+                              <span className="text-blue-600 dark:text-sky-400 font-semibold group-hover:underline">
+                                View list
+                              </span>
+                            </div>
+                          ) : (
+                            <div className="mt-2.5 pt-2 border-t border-slate-100 dark:border-[#14233a] flex items-center justify-between text-[10px] text-slate-400 dark:text-slate-500">
+                              <span>API telemetry: 0 nodes</span>
+                              <span className="text-blue-600 dark:text-sky-400 font-semibold group-hover:underline">
+                                Inspect
+                              </span>
+                            </div>
+                          )}
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
           </div>
         )}
 
-        {/* Bottom-left live API telemetry summary */}
+        {/* Bottom-left live API telemetry & Per-Router Access Points Launchers */}
         {!is2DFallback && (
-          <div className="absolute left-3.5 bottom-2.5 text-[11px] font-mono text-slate-500 dark:text-slate-400 select-none pointer-events-none bg-white/75 dark:bg-[#081220]/75 backdrop-blur-xs px-2.5 py-1 rounded-md border border-slate-200/60 dark:border-[#14233a]/60">
-            Underlays: {underlayEntries.length} · Hops: {leafNodes.length}
+          <div className="absolute left-3.5 bottom-2.5 right-3.5 sm:right-auto flex flex-wrap items-center gap-1.5 select-none">
+            <div className="flex items-center gap-2 text-[11px] font-mono text-slate-500 dark:text-slate-400 bg-white/85 dark:bg-[#081220]/85 backdrop-blur-xs px-2.5 py-1.5 rounded-lg border border-slate-200/70 dark:border-[#14233a]/80 shadow-2xs pointer-events-none">
+              <span>
+                Underlays: {underlayEntries.length} · APs: {allDownstreamNodes.length}
+              </span>
+            </div>
+
+            {routerApColumns.map((routerCol) => (
+              <button
+                key={routerCol.id}
+                type="button"
+                onClick={() => setSelectedApRouterId(routerCol.id)}
+                title={`View Access Points under ${routerCol.name}`}
+                className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-slate-200/90 dark:border-[#1e324d] bg-white/90 dark:bg-[#0c1a2d]/90 hover:border-blue-400 dark:hover:border-blue-500/60 hover:bg-blue-50/90 dark:hover:bg-[#12243e] text-[11px] font-semibold text-slate-700 dark:text-slate-200 hover:text-blue-600 dark:hover:text-sky-400 backdrop-blur-xs shadow-2xs transition-all active:scale-95 cursor-pointer"
+              >
+                <Wifi size={12} className="text-blue-500 shrink-0" />
+                <span className="truncate max-w-28">{routerCol.name}</span>
+                <span className="px-1.5 py-0.5 rounded-full text-[10px] font-mono bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">
+                  {routerCol.accessPoints.length} AP
+                </span>
+              </button>
+            ))}
           </div>
         )}
 
         {/* Bottom-right helper text */}
         {!is2DFallback && (
-          <div className="absolute right-3.5 bottom-2.5 text-[11px] text-slate-400 dark:text-slate-500 select-none pointer-events-none bg-white/75 dark:bg-[#081220]/75 backdrop-blur-xs px-2.5 py-1 rounded-md border border-slate-200/60 dark:border-[#14233a]/60">
-            Click &amp; drag to rotate 3D chassis · Hover node for info
+          <div className="hidden md:block absolute right-3.5 bottom-2.5 text-[11px] text-slate-400 dark:text-slate-500 select-none pointer-events-none bg-white/75 dark:bg-[#081220]/75 backdrop-blur-xs px-2.5 py-1.5 rounded-lg border border-slate-200/60 dark:border-[#14233a]/60">
+            Click router or AP chip for Access Points · Drag to rotate
           </div>
         )}
       </div>
+
+      {/* Per-Router Access Points Popup Modal */}
+      <AccessPointsModal
+        isOpen={Boolean(selectedModalRouter)}
+        router={selectedModalRouter}
+        onClose={() => setSelectedApRouterId(null)}
+        portalContainer={fullscreenRoot}
+      />
     </div>
   );
 };
